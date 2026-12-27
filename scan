@@ -1,0 +1,35 @@
+#!/bin/bash
+# One command to scan this Mac: builds the app the first time, then opens the results in a window.
+#   ./scan                 open the results
+#   ./scan --text [tool]   print them here instead
+#   ./scan --json          print them as JSON
+set -euo pipefail
+cd "$(dirname "$0")"
+APP="$PWD/dist/AI Privacy Checker.app"
+BIN="$APP/Contents/MacOS"
+say() { echo "$*" >&2; }
+
+[ "$(uname)" = Darwin ] || { say "This only works on a Mac."; exit 1; }
+[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || { say "This needs macOS 14 or later."; exit 1; }
+
+# Build when there is no app yet, or when the source changed since the last build.
+if [ ! -x "$BIN/aiprivacy" ] || [ ! -d "$APP/Contents/_CodeSignature" ] ||
+   [ -n "$(find Sources Resources Package.swift scripts/build-app.sh -newer "$APP/Contents/_CodeSignature/CodeResources" -print -quit)" ]; then
+  if ! xcode-select -p >/dev/null 2>&1; then
+    say "Apple's free Command Line Tools are needed. Run: xcode-select --install"; exit 1
+  fi
+  say "Building the app. The first time takes a minute or so..."
+  pkill -f "$BIN/AIPrivacyApp" || true
+  mkdir -p .build
+  # Ad hoc signing, so nobody is asked for keychain access.
+  if ! SIGN_ID="${SIGN_ID:--}" ./scripts/build-app.sh > .build/scan.log 2>&1; then
+    tail -30 .build/scan.log >&2
+    say "The build failed. It needs Swift 6 (Xcode or Command Line Tools 16 or later). Full log: $PWD/.build/scan.log"; exit 1
+  fi
+fi
+
+if [ $# -gt 0 ]; then exec "$BIN/aiprivacy" "$@"; fi
+open "$APP" --args --report
+say "Scanning. The results open in the AI Privacy Checker window."
+say "The app stays in the menu bar (eye icon) and checks again every 10 minutes until you quit it."
+say "To print the results here instead: ./scan --text"

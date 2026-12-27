@@ -1,0 +1,168 @@
+import AppKit
+import PrivacyCore
+import ServiceManagement
+import SwiftUI
+import UserNotifications
+
+@MainActor final class Store: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    static let interval: TimeInterval = 600
+
+    @Published var report: Report?
+    @Published var scanning = false
+    @Published var selection: String? = "overview"
+    @Published private(set) var watch: AccessWatch
+    @Published private(set) var seenUntil: Date
+    @Published private(set) var alertsOn = false
+    @Published var problem: String?
+    /// Goes up when the window should open, because only a view can open it.
+    @Published var openRequests = 0
+
+    private let home: Home, file: URL
+    private var timer: Timer?
+
+    init(home: Home = Home()) {
+        self.home = home
+        file = URL(fileURLWithPath: home("Library/Application Support/AI Privacy Checker/known-access.json"))
+        watch = .load(file)
+        seenUntil = UserDefaults.standard.object(forKey: "seenUntil") as? Date ?? .distantPast
+        super.init()
+    }
+
+    var unseen: [AccessChange] { watch.history.filter { $0.date > seenUntil } }
+
+    func markSeen() {
+        guard let latest = watch.history.first?.date, latest > seenUntil else { return }
+        seenUntil = latest
+        UserDefaults.standard.set(latest, forKey: "seenUntil")
+    }
+
+    /// Starts watching. Notifications need a real app bundle, so snapshots never call this.
+    func start() {
+        guard timer == nil else { return }
+        UNUserNotificationCenter.current().delegate = self
+        Task { await refreshAlerts() }
+        let t = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.scan() } }
+        t.tolerance = 60
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        scan()
+    }
+
+    func showReport(_ page: String = "overview") {
+        selection = page
+        openRequests += 1
+    }
+
+    func scan() {
+        guard !scanning else { return }
+        scanning = true
+        let home = home
+        Task {
+            let r = await Task.detached(priority: .utility) { Scanner(home: home).run() }.value
+            apply(r)
+            scanning = false
+        }
+    }
+
+    func apply(_ r: Report) {
+        report = r
+        var w = watch
+        let changes = w.update(with: r)
+        watch = w
+        do { try w.save(file); problem = nil } catch { problem = "Couldn't save the list of known access: \(error.localizedDescription)" }
+        notify(changes.filter(\.urgent))
+    }
+
+    // MARK: Notifications
+
+    func refreshAlerts() async {
+        let s = await UNUserNotificationCenter.current().notificationSettings()
+        alertsOn = s.authorizationStatus == .authorized && !UserDefaults.standard.bool(forKey: "alertsMuted")
+    }
+
+    func setAlerts(_ on: Bool) {
+        UserDefaults.standard.set(!on, forKey: "alertsMuted")
+        Task {
+            if on {
+                let ok = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+                if !ok, let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                    problem = "Notifications are blocked for this app. Allow them in System Settings, then turn this on again."
+                    NSWorkspace.shared.open(u)
+                }
+            }
+            await refreshAlerts()
+        }
+    }
+
+    private func notify(_ changes: [AccessChange]) {
+        guard alertsOn, !changes.isEmpty else { return }
+        for (tool, list) in Dictionary(grouping: changes, by: \.tool) {
+            let c = UNMutableNotificationContent()
+            c.title = "\(tool) has new access"
+            c.body = list.prefix(3).map(\.text).joined(separator: "\n") + (list.count > 3 ? "\nand \(list.count - 3) more" : "")
+            c.sound = list.contains { $0.level == .high } ? .default : nil
+            UNUserNotificationCenter.current().add(.init(identifier: UUID().uuidString, content: c, trigger: nil))
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        await MainActor.run { showReport("changes") }
+    }
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
+
+    // MARK: Open at login
+
+    var opensAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+    func setLogin(_ on: Bool) {
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; problem = nil }
+        catch { problem = "Couldn't change Open at login: \(error.localizedDescription)" }
+        objectWillChange.send()
+    }
+}
+
+struct Changes: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("New access").font(.title2.weight(.semibold))
+                Text("Checked every 10 minutes while this app is open. Losing access isn't listed.").foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Notify me when a tool gains access", isOn: .init(get: { store.alertsOn }, set: store.setAlerts))
+                Toggle("Open at login", isOn: .init(get: { store.opensAtLogin }, set: store.setLogin))
+                if let p = store.problem { Text(p).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            }
+            if store.watch.history.isEmpty {
+                Text("Nothing new yet. What your tools can reach today is the starting point.").foregroundStyle(.secondary)
+            } else {
+                let days = Dictionary(grouping: store.watch.history) { Calendar.current.startOfDay(for: $0.date) }
+                ForEach(days.keys.sorted(by: >), id: \.self) { d in
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(d.formatted(date: .complete, time: .omitted)).font(.headline)
+                        ForEach(days[d]!) { ChangeRow(change: $0) }
+                    }
+                }
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: 860, alignment: .leading)
+        .textSelection(.enabled)
+    }
+}
+
+struct ChangeRow: View {
+    let change: AccessChange
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: change.level.symbol).foregroundStyle(change.level.color).frame(width: 18).accessibilityLabel(change.level.label)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(change.tool)
+                Text(change.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 16)
+            Text(change.date.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}

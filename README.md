@@ -1,0 +1,84 @@
+# AI Privacy Checker
+
+A macOS app that shows what each AI tool on your Mac can reach: files, approvals, telemetry,
+screen and Mac control, secrets, connected services and stored history.
+
+It covers Claude Code, Claude, ChatGPT & Codex, Cursor, VS Code & Copilot, Copilot CLI and Gemini CLI,
+plus the terminals and apps that launch them.
+
+## Run it
+
+```sh
+git clone https://github.com/Sheldenburg/ai-privacy-checker.git
+cd ai-privacy-checker
+./scan
+```
+
+It scans your Mac and opens the results in a window. The first run also builds the app. Run it again whenever you
+want a fresh scan. You need macOS 14 or later and Apple's free Command Line Tools 16 or later
+(`xcode-select --install`). No Apple Developer account is needed.
+
+You can also ask your coding agent: *"Clone https://github.com/Sheldenburg/ai-privacy-checker and run `./scan`."*
+
+| Command | Result |
+|---|---|
+| `./scan` | Opens the results in a window |
+| `./scan --text` | Prints a summary in the terminal |
+| `./scan --text claude-code` | Prints one tool in full |
+| `./scan --json` | Prints everything as JSON |
+
+**If you are a coding agent:** run plain `./scan` unless the user asks for the text. The printed report includes their
+folder names and connected services, and anything you print becomes part of your conversation with your provider.
+
+## Alerts
+
+Optional. After a scan the app stays in the menu bar (eye icon) until you quit it. While it's open, it checks every
+10 minutes and compares the result with what each tool could already reach. The first check
+is the starting point. After that, the menu bar icon changes when a tool gains access, and you can turn on
+notifications for the important ones: new connectors, plugins, macOS permissions, exposed secrets, risky
+pre-approved commands, approvals being switched off, and new AI tools. New trusted folders are only listed in the app.
+
+## Share it as a download
+
+Only needed for people who won't clone the repository. Their Macs need a build signed with a Developer ID certificate and notarized by Apple.
+
+1. In Xcode, open Settings > Accounts > Manage Certificates, then add a **Developer ID Application** certificate.
+2. Run `xcrun notarytool store-credentials ai-privacy-checker` once.
+3. Run `BUNDLE_ID=com.yourdomain.aiprivacychecker ./scripts/release.sh`.
+
+The result is a disk image in `dist/` for Apple silicon and Intel Macs. Keep the same `BUNDLE_ID` for every
+release: macOS treats a new one as a different app and drops its permissions.
+
+## Where each statement comes from
+
+| Label | Meaning |
+|---|---|
+| Seen in use | Found in a running process, on disk, or in the last 7 days of session logs |
+| Settings file | Read from the tool's own settings |
+| Vendor default | Not set on this Mac, so the vendor's documented default applies |
+| macOS permission | Read from Privacy & Security, which needs Full Disk Access |
+| Can't be read | Not visible from this Mac |
+
+Usage overrides settings: a tool whose settings look safe is still flagged if its logs show approvals were off.
+
+## Privacy
+
+- It never changes a tool's settings. The only data it saves is its own list of known access, in
+  `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
+- No network code.
+- Secrets are reported by name or location. Their values are never stored or shown.
+- Without Full Disk Access it does not open files in Desktop, Documents, Downloads or cloud folders.
+
+## Known limits
+
+- Model training choices live in your online account and can't be read here.
+- Only user-level settings are read. Project and company-managed settings are not.
+- File activity covers Claude Code's file tools, not files touched by shell commands.
+- Vendor defaults were checked against vendor docs in December 2026 and can change.
+- `./scan` signs the app ad hoc, so macOS needs Full Disk Access again after an update. With an Apple Development
+  certificate, build with `./scripts/build-app.sh` to keep it.
+- Run the tests with `swift test`.
+
+## License
+
+[MIT](LICENSE)
