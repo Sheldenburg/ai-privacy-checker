@@ -125,3 +125,15 @@ func at(_ daysAgo: Double) -> String { Date.now.addingTimeInterval(-daysAgo * 86
     var h = f.home; h.fullDisk = true
     #expect(h.json(h("Documents/x.json")) != nil)
 }
+
+@Test func permissionPagesListOnlyAppsThatCouldAsk() throws {
+    let f = Fixture()
+    f.write("Applications/Claude.app/Contents/Info.plist", #"<?xml version="1.0"?><plist version="1.0"><dict><key>NSMicrophoneUsageDescription</key><string>x</string></dict></plist>"#)
+    f.write("Applications/Ghostty.app/Contents/Info.plist", "")
+    f.write(".local/bin/claude", "")
+    let tools = f.scan().tools
+    func names(_ id: String) throws -> Set<String> { Set(try #require(MacPane.all.first { $0.id == id }).candidates(tools).map(\.name)) }
+    #expect(try names("Privacy_Microphone") == ["Claude"])
+    #expect(try names("Privacy_ScreenCapture") == ["Claude", "Ghostty", "Terminal"], "any app can ask")
+    #expect(try names("Privacy_Camera").isEmpty)
+}

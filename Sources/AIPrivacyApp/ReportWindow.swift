@@ -8,6 +8,7 @@ struct ReportWindow: View {
         NavigationSplitView {
             List(selection: $store.selection) {
                 Label("Overview", systemImage: "square.grid.2x2").tag("overview")
+                Label("Mac permissions", systemImage: "hand.raised").tag("permissions")
                 Label("New access", systemImage: "bell").badge(store.unseen.count).tag("changes")
                 if let r = store.report {
                     Section("On this Mac") { ForEach(r.installed) { row($0) } }
@@ -21,7 +22,8 @@ struct ReportWindow: View {
                 if store.selection == "changes" {
                     Changes().onDisappear { store.markSeen() }
                 } else if let r = store.report {
-                    if let t = r.tools.first(where: { $0.id == store.selection }) { ToolDetail(tool: t, days: r.logDays).id(t.id) }
+                    if store.selection == "permissions" { MacPermissionsPage(report: r) }
+                    else if let t = r.tools.first(where: { $0.id == store.selection }) { ToolDetail(tool: t, days: r.logDays) { store.selection = "permissions" }.id(t.id) }
                     else { Overview(report: r) { store.selection = $0 } }
                 } else {
                     ProgressView("Checking your AI tools…").frame(maxWidth: .infinity).padding(80)
@@ -68,7 +70,7 @@ struct Overview: View {
                 Text("Based on settings, running apps and the last \(report.logDays) days of session logs. Scanned \(report.scannedAt.formatted(date: .omitted, time: .shortened)).")
                     .foregroundStyle(.secondary)
             }
-            if !report.canReadMacPermissions { FullDiskBanner() }
+            if !report.canReadMacPermissions { PermissionsBanner { select("permissions") } }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 0) {
                 GridRow {
                     Text("Tool")
@@ -117,22 +119,69 @@ struct Cell: View {
     }
 }
 
-struct FullDiskBanner: View {
+struct PermissionsBanner: View {
+    let open: () -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "lock").font(.title3).foregroundStyle(.secondary)
+            Image(systemName: "hand.raised").font(.title3).foregroundStyle(.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Screen, mic and folder grants are hidden").fontWeight(.medium)
-                Text("macOS only shows them to apps with Full Disk Access. It's a broad permission, so it's optional. This app never changes your tools' settings and has no network code.")
+                Text("Check screen, mic and folder permissions yourself").fontWeight(.medium)
+                Text("Only System Settings shows what you allowed. We'll take you to each page and tell you which AI tools to look for.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
-            Button("Open System Settings") {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-            }
+            Button("Check permissions", action: open)
         }
         .padding(14)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+// MARK: Mac permissions
+
+struct MacPermissionsPage: View {
+    let report: Report
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Mac permissions").font(.title2.weight(.semibold))
+                Text("Open each page and look for the tools listed. If one is switched on and you don't need it, switch it off there.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(MacPane.all) { p in
+                    let apps = p.candidates(report.tools)
+                    if !apps.isEmpty { Divider(); PaneRow(pane: p, apps: apps) }
+                }
+            }
+            Text("Command-line tools such as Claude Code use the permissions of the app you start them from, so check your terminal too. A tool listed here could ask for the permission. It doesn't mean you allowed it.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(24)
+        .frame(maxWidth: 860, alignment: .leading)
+    }
+}
+
+struct PaneRow: View {
+    let pane: MacPane
+    let apps: [Tool]
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: pane.symbol).font(.title3).foregroundStyle(.secondary).frame(width: 26).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pane.title).fontWeight(.medium)
+                Text(pane.meaning).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: 6) {
+                    HStack(spacing: 3) { ForEach(apps) { ToolIcon(tool: $0, size: 18) } }
+                    Text("Look for \(apps.map(\.name).formatted(.list(type: .or)))").font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 3)
+            }
+            Spacer(minLength: 16)
+            Button("Open") { NSWorkspace.shared.open(pane.url) }.accessibilityLabel("Open \(pane.title) in System Settings")
+        }
+        .padding(.vertical, 12)
     }
 }
 
@@ -141,6 +190,7 @@ struct FullDiskBanner: View {
 struct ToolDetail: View {
     let tool: Tool
     let days: Int
+    var checkPermissions: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -158,6 +208,9 @@ struct ToolDetail: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(c.title).font(.headline)
                         ForEach(items) { FindingRow(finding: $0) }
+                        if c == .system && items.contains(where: { $0.evidence == .unreadable }) {
+                            Button("Check permissions", action: checkPermissions).padding(.leading, 28)
+                        }
                         if c == .files { Folders(tool: tool, days: days) }
                     }
                 }
@@ -261,6 +314,7 @@ struct Folders: View {
         for (scheme, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             save(MenuPanel().environmentObject(store), 360, look, "\(dir)/menu-\(scheme).png")
             save(Overview(report: r) { _ in }, 860, look, "\(dir)/overview-\(scheme).png")
+            save(MacPermissionsPage(report: r), 860, look, "\(dir)/permissions-\(scheme).png")
             save(Changes().environmentObject(store), 860, look, "\(dir)/changes-\(scheme).png")
             for t in r.tools where scheme == "light" || t.id == "openai" { save(ToolDetail(tool: t, days: r.logDays), 860, look, "\(dir)/\(t.id)-\(scheme).png") }
         }

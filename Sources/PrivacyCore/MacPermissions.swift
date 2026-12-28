@@ -11,6 +11,7 @@ public struct MacGrant: Sendable, Equatable {
 
 /// Reads the grants shown in System Settings > Privacy & Security.
 /// macOS keeps them in TCC.db, which only opens for a process with Full Disk Access.
+/// The app never asks for that. Without it, `MacPane` points people to the right settings page.
 public struct MacPermissions: Sendable {
     public var readable: Bool
     public var grants: [MacGrant]
@@ -70,10 +71,9 @@ public struct MacPermissions: Sendable {
     func findings(clients: [String], app: String, bundlePath: String?) -> [Finding] {
         guard readable else {
             let asks = bundlePath.map(Self.declared) ?? []
-            return [Finding(.system, .unknown, short: "Can't tell yet", "\(app): macOS permissions not visible",
-                asks.isEmpty ? "Give AI Privacy Checker Full Disk Access to see screen, mic and folder grants."
-                             : "The app is built to request: \(list(asks, max: 12)). Whether you allowed them is hidden until AI Privacy Checker has Full Disk Access.",
-                evidence: .unreadable, fix: "System Settings > Privacy & Security > Full Disk Access > add AI Privacy Checker")]
+            return [Finding(.system, .unknown, short: "Check in Settings", "\(app): check its macOS permissions yourself",
+                (asks.isEmpty ? "" : "It's built to ask for: \(list(asks, max: 12)). ") + "Only System Settings shows what you allowed.",
+                evidence: .unreadable, fix: "Look for \(app) in System Settings > Privacy & Security")]
         }
         let mine = grants.filter { g in clients.contains { g.client.lowercased().hasPrefix($0.lowercased()) } }
         let out: [Finding] = Self.names.compactMap { s in
