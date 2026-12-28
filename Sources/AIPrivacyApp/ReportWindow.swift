@@ -4,19 +4,24 @@ import SwiftUI
 struct ReportWindow: View {
     @EnvironmentObject var store: Store
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @AppStorage(Zoom.key) private var zoom = 1.0
 
     var body: some View {
         NavigationSplitView {
             List(selection: $store.selection) {
-                Label("Overview", systemImage: "square.grid.2x2").tag("overview")
-                Label("Mac permissions", systemImage: "hand.raised").tag("permissions")
-                Label("New access", systemImage: "bell").badge(store.unseen.count).tag("changes")
+                Group {
+                    Label("Overview", systemImage: "square.grid.2x2").tag("overview")
+                    Label("Mac permissions", systemImage: "hand.raised").tag("permissions")
+                    Label("New access", systemImage: "bell").badge(store.unseen.count).tag("changes")
+                }
+                .font(.system(size: 13 * zoom))
                 if let r = store.report {
-                    Section("On this Mac") { ForEach(r.installed) { row($0) } }
+                    Section { ForEach(r.installed) { row($0) } } header: { header("On this Mac") }
                     let old = r.tools.filter { $0.presence == .leftover }
-                    if !old.isEmpty { Section("Settings left behind") { ForEach(old) { row($0) } } }
+                    if !old.isEmpty { Section { ForEach(old) { row($0) } } header: { header("Settings left behind") } }
                 }
             }
+            .environment(\.defaultMinListRowHeight, 28 * zoom)
             .safeAreaInset(edge: .bottom) {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
@@ -26,7 +31,7 @@ struct ReportWindow: View {
                 .help("Light or dark mode. System follows your Mac.")
                 .onChange(of: appearance) { appearance.apply() }
             }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 220)
+            .navigationSplitViewColumnWidth(min: 200 * max(zoom, 1), ideal: 220 * max(zoom, 1))
         } detail: {
             // The report stays underneath, so going back lands on the same row.
             ZStack {
@@ -34,19 +39,22 @@ struct ReportWindow: View {
                 let auto = store.showsAutoMode ? store.report?.tools.first { $0.id == "claude-code" } : nil
                 let covered = page != nil || auto != nil
                 ScrollView {
-                    if store.selection == "changes" {
-                        Changes().onDisappear { store.markSeen() }
-                    } else if let r = store.report {
-                        if store.selection == "permissions" { MacPermissionsPage(report: r) }
-                        else if let t = r.tools.first(where: { $0.id == store.selection }) { ToolDetail(tool: t, days: r.logDays) { store.selection = "permissions" }.id(t.id) }
-                        else { Overview(report: r) { store.selection = $0 } }
-                    } else {
-                        ProgressView("Checking your AI tools…").frame(maxWidth: .infinity).padding(80)
+                    Group {
+                        if store.selection == "changes" {
+                            Changes().onDisappear { store.markSeen() }
+                        } else if let r = store.report {
+                            if store.selection == "permissions" { MacPermissionsPage(report: r) }
+                            else if let t = r.tools.first(where: { $0.id == store.selection }) { ToolDetail(tool: t, days: r.logDays) { store.selection = "permissions" }.id(t.id) }
+                            else { Overview(report: r) { store.selection = $0 } }
+                        } else {
+                            ProgressView("Checking your AI tools…").frame(maxWidth: .infinity).padding(80)
+                        }
                     }
+                    .zoomed(zoom)
                 }
                 .opacity(covered ? 0 : 1).disabled(covered).accessibilityHidden(covered)
-                if let auto { ScrollView { AutoModePage(tool: auto) } }
-                if let page { InstructionsPage(tool: page.tool, scope: page.scope).id(page.scope) }
+                if let auto { ScrollView { AutoModePage(tool: auto).zoomed(zoom) } }
+                if let page { InstructionsPage(tool: page.tool, scope: page.scope).zoomed(zoom).id(page.scope) }
             }
         }
         .toolbar {
@@ -67,12 +75,14 @@ struct ReportWindow: View {
         }
     }
 
+    private func header(_ title: String) -> some View { Text(title).font(.system(size: 11 * zoom, weight: .semibold)) }
+
     private func row(_ t: Tool) -> some View {
         HStack(spacing: 8) {
-            ToolIcon(tool: t, size: 18)
-            Text(t.name)
+            ToolIcon(tool: t, size: 18 * zoom)
+            Text(t.name).font(.system(size: 13 * zoom))
             Spacer()
-            if t.highCount > 0 { Text("\(t.highCount)").font(.caption.monospacedDigit()).foregroundStyle(.red).accessibilityLabel("\(t.highCount) wide open") }
+            if t.highCount > 0 { Text("\(t.highCount)").font(.system(size: 10 * zoom).monospacedDigit()).foregroundStyle(.red).accessibilityLabel("\(t.highCount) wide open") }
         }
         .tag(t.id)
     }
