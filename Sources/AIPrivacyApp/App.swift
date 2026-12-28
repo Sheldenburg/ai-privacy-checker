@@ -1,9 +1,24 @@
 import PrivacyCore
 import SwiftUI
 
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+    static let key = "appearance"
+    static var saved: Appearance { UserDefaults.standard.string(forKey: key).flatMap(Appearance.init) ?? .system }
+    /// Applies to every window and the menu bar panel. No override means the app follows the Mac.
+    @MainActor func apply() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 /// Opening the app again while it runs, as `./scan` does, shows the report with a fresh scan.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     var onReopen: (() -> Void)?
+    func applicationDidFinishLaunching(_ note: Notification) { Appearance.saved.apply() }
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
         onReopen?()
         return false

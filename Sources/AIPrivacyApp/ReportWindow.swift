@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ReportWindow: View {
     @EnvironmentObject var store: Store
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
         NavigationSplitView {
@@ -15,6 +16,15 @@ struct ReportWindow: View {
                     let old = r.tools.filter { $0.presence == .leftover }
                     if !old.isEmpty { Section("Settings left behind") { ForEach(old) { row($0) } } }
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+                .padding(12)
+                .help("Light or dark mode. System follows your Mac.")
+                .onChange(of: appearance) { appearance.apply() }
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 220)
         } detail: {
