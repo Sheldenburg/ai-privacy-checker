@@ -29,8 +29,17 @@ struct ReportWindow: View {
             }
         }
         .toolbar {
-            if store.scanning { ProgressView().controlSize(.small) }
-            Button("Scan again", systemImage: "arrow.clockwise") { store.scan() }.disabled(store.scanning)
+            if (store.selection ?? "overview") != "overview" {
+                ToolbarItem(placement: .navigation) {
+                    Button("Back to overview", systemImage: "chevron.left") { store.selection = "overview" }
+                        .keyboardShortcut("[", modifiers: .command)
+                        .help("Back to overview")
+                }
+            }
+            ToolbarItemGroup {
+                if store.scanning { ProgressView().controlSize(.small) }
+                Button("Scan again", systemImage: "arrow.clockwise") { store.scan() }.disabled(store.scanning)
+            }
         }
     }
 
