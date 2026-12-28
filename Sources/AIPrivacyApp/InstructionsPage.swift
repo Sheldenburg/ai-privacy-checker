@@ -9,12 +9,18 @@ struct Draft {
     var dirty: Bool { Data(text.utf8) != Data((original ?? "").utf8) }
 }
 
+enum InstructionScope: Hashable {
+    case global
+    /// A trusted folder, as shown in the report.
+    case project(String)
+}
+
 /// Shows and edits the instructions one tool reads: CLAUDE.md, AGENTS.md and so on.
 struct InstructionsPage: View {
     @EnvironmentObject var store: Store
     let tool: Tool
+    let scope: InstructionScope
     @State private var files: [InstructionFile] = []
-    @State private var skipped = 0
     @State private var selected: String?
     @State private var problem: String?
     @State private var conflict = false
@@ -29,17 +35,21 @@ struct InstructionsPage: View {
             HStack(spacing: 14) {
                 ToolIcon(tool: tool, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Instructions for \(agent)").font(.title2.weight(.semibold))
-                    Text("\(agent) reads these files when a session starts. They add to \(tool.vendor)'s built-in system prompt, which isn't shown here.")
+                    Text(scope == .global ? "Instructions for all projects" : "Instructions for this project").font(.title2.weight(.semibold))
+                    Text(intro)
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let file {
                 HStack(spacing: 12) {
-                    Picker("File", selection: $selected) {
-                        ForEach(files) { f in Text(label(f)).tag(Optional(f.path)) }
+                    if files.count > 1 {
+                        Picker("File", selection: $selected) {
+                            ForEach(files) { f in Text(label(f)).tag(Optional(f.path)) }
+                        }
+                        .labelsHidden().fixedSize().accessibilityLabel("File")
+                    } else {
+                        Text(store.short(file.path)).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(file.path)
                     }
-                    .labelsHidden().accessibilityLabel("File")
                     Spacer(minLength: 0)
                     if file.exists { Button("Show in Finder") { store.reveal(file.path) } }
                 }
@@ -62,10 +72,6 @@ struct InstructionsPage: View {
                     Button("Save") { save(file) }.keyboardShortcut("s", modifiers: .command).disabled(draft?.dirty != true)
                 }
             }
-            if skipped > 0 {
-                Text("\(skipped) trusted folder\(skipped == 1 ? " wasn't" : "s weren't") checked, because macOS would ask for permission to look in Desktop, Documents, Downloads, cloud folders or external drives.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
         }
         .padding(24)
         .frame(maxWidth: 860, maxHeight: .infinity, alignment: .topLeading)
@@ -74,9 +80,15 @@ struct InstructionsPage: View {
         .onChange(of: selected) { load() }
     }
 
+    private var intro: String {
+        switch scope {
+        case .global: "\(agent) reads this in every project, on top of \(tool.vendor)'s built-in system prompt, which isn't shown here."
+        case .project(let folder): "\(agent) reads this only when it works in \(folder), on top of your instructions for all projects."
+        }
+    }
+
     private func label(_ f: InstructionFile) -> String {
-        let path = store.short(f.path)
-        return (f.project == nil ? "All projects: \(path)" : path) + (store.drafts[f.path]?.dirty == true ? " (edited)" : f.exists ? "" : " (not created yet)")
+        store.short(f.path) + (store.drafts[f.path]?.dirty == true ? " (edited)" : "")
     }
 
     @ViewBuilder private func status(_ f: InstructionFile) -> some View {
@@ -87,9 +99,8 @@ struct InstructionsPage: View {
     }
 
     private func refresh() {
-        (files, skipped) = store.instructionFiles(tool)
-        // Open on something to read when only a project has a file.
-        if file == nil { selected = (files.first(where: \.exists) ?? files.first)?.path }
+        files = store.instructionFiles(tool, scope)
+        if file == nil { selected = files.first?.path }
     }
 
     /// Reads the file, keeping an unsaved edit unless `fresh`.

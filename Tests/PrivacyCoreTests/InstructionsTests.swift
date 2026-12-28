@@ -2,33 +2,40 @@ import Foundation
 import Testing
 @testable import PrivacyCore
 
-private func tool(_ id: String, _ folders: [String] = []) -> Tool {
-    var t = Tool(id: id, name: id, vendor: "", symbol: "", presence: .installed, running: false)
-    t.folders = folders.map { FolderAccess(path: $0, read: .auto, write: .auto, basis: "", exists: true) }
-    return t
-}
-
-@Test func instructionsListTheMainFileThenProjectsThatHaveOne() {
+@Test func instructionsKeepGlobalAndProjectFilesApart() {
     let f = Fixture()
-    f.write("w/a/CLAUDE.md", "a"); f.write("w/b/x", ""); f.write("Documents/c/CLAUDE.md", "c")
-    let t = tool("claude-code", [Scanner.everything, "~/w/a", "~/w/a", "~/w/b", "~/Documents/c"])
-    let files = Instructions.files(for: t, home: f.home)
-    #expect(files.map(\.path) == [f.home(".claude/CLAUDE.md"), f.home("w/a/CLAUDE.md")])
-    #expect(files.map(\.exists) == [false, true])
-    #expect(files.map(\.project) == [nil, "~/w/a"])
-    #expect(Instructions.skipped(for: t, home: f.home) == 1)
+    f.write("w/a/CLAUDE.md", "a"); f.write("w/a/CLAUDE.local.md", "l"); f.write("w/b/x", ""); f.write("w/c/.claude/CLAUDE.md", "c")
+    let global = Instructions.global(for: "claude-code", home: f.home)
+    #expect(global.map(\.path) == [f.home(".claude/CLAUDE.md")])
+    #expect(global.map(\.exists) == [false])
+    func names(_ p: String) -> [String] { Instructions.project(p, for: "claude-code", home: f.home).map { f.home.short($0.path) } }
+    #expect(names("~/w/a") == ["~/w/a/CLAUDE.md", "~/w/a/CLAUDE.local.md"])
+    #expect(names("~/w/c") == ["~/w/c/.claude/CLAUDE.md"])
+    #expect(names("~/w/b") == ["~/w/b/CLAUDE.md"], "somewhere to create one")
     #expect(Instructions.fileName(for: "openai") == "AGENTS.md")
     #expect(Instructions.fileName(for: "cursor") == nil)
+}
+
+@Test func projectButtonShowsOnlyWhereThereIsAFile() {
+    let f = Fixture()
+    f.write("w/a/CLAUDE.md", "a"); f.write("w/b/AGENTS.md", ""); f.write(".claude/CLAUDE.md", "global")
+    func name(_ p: String, _ tool: String = "claude-code") -> String? { Instructions.projectFileName(p, for: tool, home: f.home) }
+    #expect(name("~/w/a") == "CLAUDE.md")
+    #expect(name("~/w/b") == nil)
+    #expect(name("~/w/b", "copilot-cli") == "AGENTS.md")
+    #expect(name("~/w/a", "cursor") == nil)
+    #expect(name("~") == nil, "the global file isn't a project file of the home folder")
+    #expect(name("~/Documents/x") == "CLAUDE.md", "guarded folders aren't looked into")
 }
 
 @Test func instructionsFollowOverridesAndRenames() {
     let f = Fixture()
     f.write(".codex/AGENTS.md", "x"); f.write(".codex/AGENTS.override.md", " \n")
-    #expect(Instructions.files(for: tool("openai"), home: f.home).first?.note == nil, "an empty override is ignored")
+    #expect(Instructions.global(for: "openai", home: f.home).first?.note == nil, "an empty override is ignored")
     f.write(".codex/AGENTS.override.md", "y")
-    #expect(Instructions.files(for: tool("openai"), home: f.home).first?.note != nil)
+    #expect(Instructions.global(for: "openai", home: f.home).first?.note != nil)
     f.write(".gemini/settings.json", #"{"context":{"fileName":["AGENTS.md","GEMINI.md"]}}"#)
-    #expect(Instructions.files(for: tool("gemini-cli"), home: f.home).map(\.path) == [f.home(".gemini/AGENTS.md")])
+    #expect(Instructions.global(for: "gemini-cli", home: f.home).map(\.path) == [f.home(".gemini/AGENTS.md")])
 }
 
 @Test func instructionsSaveCreatesKeepsModeAndFollowsLinks() throws {

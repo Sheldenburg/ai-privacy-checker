@@ -5,8 +5,6 @@ public struct InstructionFile: Identifiable, Hashable, Sendable {
     public var id: String { path }
     /// Full path.
     public var path: String
-    /// The project it applies to, with ~ for the home folder. Nil when it applies to every project.
-    public var project: String?
     public var exists: Bool
     public var note: String?
 }
@@ -34,39 +32,51 @@ public enum Instructions {
     /// The name to show for a tool's main file. Nil when the tool has no such file on this Mac.
     public static func fileName(for tool: String) -> String? { places[tool]?.user[0] }
 
-    /// The file for every project comes first, even if it doesn't exist yet. The rest are listed only if they exist.
-    public static func files(for tool: Tool, home: Home) -> [InstructionFile] {
-        guard var place = places[tool.id] else { return [] }
-        if tool.id == "gemini-cli", let set = home.json(home(".gemini/settings.json"))?.dict("context")?["fileName"] {
-            let names = (set as? [String] ?? [set as? String].compactMap { $0 }).filter { !$0.isEmpty }
-            if !names.isEmpty { place.user = names; place.project = names }
-        }
-        var seen = Set<String>()
-        func collect(_ dir: String, _ names: [String], project: String?) -> [InstructionFile] {
-            names.enumerated().compactMap { i, name in
-                let path = dir + "/" + name, exists = home.exists(path)
-                guard exists || (project == nil && i == 0), seen.insert(path).inserted else { return nil }
-                var note: String?
-                let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-                if (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil { note = "This is a link. Saving changes \(home.short(real))." }
-                let over = dir + "/AGENTS.override.md"
-                if tool.id == "openai", name == "AGENTS.md", let text = home.text(over), !text.allSatisfy(\.isWhitespace) {
-                    note = "Codex skips this file because AGENTS.override.md is next to it."
-                }
-                return .init(path: path, project: project, exists: exists, note: note)
-            }
-        }
-        var out = collect(home(place.dir), place.user, project: nil)
-        for f in projects(tool, home) where !home.isGuarded(f) { out += collect(f, place.project, project: home.short(f)) }
-        return out
+    /// Files that apply to every project. The main one is listed even if it doesn't exist yet.
+    public static func global(for tool: String, home: Home) -> [InstructionFile] {
+        guard let p = place(tool, home) else { return [] }
+        return collect(home(p.dir), p.user, tool, home)
     }
 
-    /// Trusted folders left out because opening files there makes macOS ask for permission.
-    public static func skipped(for tool: Tool, home: Home) -> Int { projects(tool, home).filter(home.isGuarded).count }
+    /// Files that apply to one project folder. The main one is listed if there is no other.
+    public static func project(_ folder: String, for tool: String, home: Home) -> [InstructionFile] {
+        guard let p = place(tool, home) else { return [] }
+        // The home folder can be a project too. Its .claude/CLAUDE.md is the global file.
+        let shared = p.user.map { home(p.dir + "/" + $0) }, dir = home.expand(folder)
+        let all = collect(dir, p.project.filter { !shared.contains(dir + "/" + $0) }, tool, home)
+        let found = all.filter(\.exists)
+        return found.isEmpty ? Array(all.prefix(1)) : found
+    }
 
-    private static func projects(_ tool: Tool, _ home: Home) -> [String] {
-        var seen = Set<String>()
-        return tool.folders.filter(\.exists).map { home.expand($0.path) }.filter { $0.hasPrefix("/") && seen.insert($0).inserted }
+    /// The file name to show next to a project folder, or nil when it has none. Folders macOS guards aren't looked into
+    /// until someone asks, so they always get the usual name.
+    public static func projectFileName(_ folder: String, for tool: String, home: Home) -> String? {
+        if home.isGuarded(home.expand(folder)) { return place(tool, home).map { ($0.project[0] as NSString).lastPathComponent } }
+        return project(folder, for: tool, home: home).first { $0.exists }.map { ($0.path as NSString).lastPathComponent }
+    }
+
+    private static func place(_ tool: String, _ home: Home) -> (dir: String, user: [String], project: [String])? {
+        guard var p = places[tool] else { return nil }
+        if tool == "gemini-cli", let set = home.json(home(".gemini/settings.json"))?.dict("context")?["fileName"] {
+            let names = (set as? [String] ?? [set as? String].compactMap { $0 }).filter { !$0.isEmpty }
+            if !names.isEmpty { p.user = names; p.project = names }
+        }
+        return p
+    }
+
+    private static func collect(_ dir: String, _ names: [String], _ tool: String, _ home: Home) -> [InstructionFile] {
+        names.enumerated().compactMap { i, name in
+            let path = dir + "/" + name, exists = home.exists(path)
+            guard exists || i == 0 else { return nil }
+            var note: String?
+            if (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil {
+                note = "This is a link. Saving changes \(home.short(URL(fileURLWithPath: path).resolvingSymlinksInPath().path))."
+            }
+            if tool == "openai", name == "AGENTS.md", let text = try? read(dir + "/AGENTS.override.md"), !text.allSatisfy(\.isWhitespace) {
+                note = "Codex skips this file because AGENTS.override.md is next to it."
+            }
+            return .init(path: path, exists: exists, note: note)
+        }
     }
 
     /// Nil when there is no file yet.

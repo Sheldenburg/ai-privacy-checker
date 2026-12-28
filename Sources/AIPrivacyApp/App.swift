@@ -120,7 +120,7 @@ struct MenuPanel: View {
 
     private func open(_ id: String) {
         store.selection = id
-        store.showsInstructions = false
+        store.instructions = nil
         openWindow(id: "report")
         NSApp.activate()
     }

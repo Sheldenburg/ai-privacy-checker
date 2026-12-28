@@ -58,10 +58,14 @@ This never deletes a folder or file. Claude Code then asks before trusting that 
 
 ## Agent instructions
 
-Claude Code, Codex, Gemini CLI and Copilot CLI read a file of standing instructions when a session starts. The button at the
-top of each tool's page (**Check claude.md**, **Check agents.md** and so on) opens a second page where you can read and edit it.
-It lists the file for all projects, plus any at the top level of folders you trusted. The vendor's built-in system prompt isn't in these files, so it isn't shown.
-Cursor, VS Code and the Claude app don't have this page yet.
+Claude Code, Codex, Gemini CLI and Copilot CLI read files of standing instructions when a session starts, and you can read and
+edit them in the app:
+
+- **For all projects:** the button at the top of the tool's page, such as **Check claude.md** or **Check agents.md**.
+- **For one project:** the **claude.md** (or similar) button next to a trusted folder. It appears when the folder has such a file at
+  its top level. Folders in places macOS guards, such as Documents, always have it, because the app doesn't look inside until you click.
+
+The vendor's built-in system prompt isn't in these files, so it isn't shown. Cursor, VS Code and the Claude app don't have this yet.
 
 ## Screen, mic and folder permissions
 

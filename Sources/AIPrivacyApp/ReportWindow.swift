@@ -28,9 +28,9 @@ struct ReportWindow: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 220)
         } detail: {
-            if store.showsInstructions, let t = store.report?.tools.first(where: { $0.id == store.selection }) {
-                InstructionsPage(tool: t).id(t.id)
-            } else {
+            // The report stays underneath, so going back lands on the same row.
+            ZStack {
+                let page = store.instructions.flatMap { scope in store.report?.tools.first { $0.id == store.selection }.map { (tool: $0, scope: scope) } }
                 ScrollView {
                     if store.selection == "changes" {
                         Changes().onDisappear { store.markSeen() }
@@ -42,14 +42,16 @@ struct ReportWindow: View {
                         ProgressView("Checking your AI tools…").frame(maxWidth: .infinity).padding(80)
                     }
                 }
+                .opacity(page == nil ? 1 : 0).disabled(page != nil).accessibilityHidden(page != nil)
+                if let page { InstructionsPage(tool: page.tool, scope: page.scope).id(page.scope) }
             }
         }
         .toolbar {
             if (store.selection ?? "overview") != "overview" {
                 ToolbarItem(placement: .navigation) {
-                    let back = store.showsInstructions ? "Back to report" : "Back to overview"
+                    let back = store.instructions != nil ? "Back to report" : "Back to overview"
                     Button(back, systemImage: "chevron.left") {
-                        if store.showsInstructions { store.showsInstructions = false } else { store.selection = "overview" }
+                        if store.instructions != nil { store.instructions = nil } else { store.selection = "overview" }
                     }
                     .keyboardShortcut("[", modifiers: .command)
                     .help(back)
@@ -221,8 +223,8 @@ struct ToolDetail: View {
                 }
                 if let name = Instructions.fileName(for: tool.id) {
                     Spacer(minLength: 12)
-                    Button("Check \(name.lowercased())") { store.showsInstructions = true }
-                        .help("Read and edit the standing instructions this tool follows")
+                    Button("Check \(name.lowercased())") { store.instructions = .global }
+                        .help("Read and edit the instructions this tool follows in every project")
                 }
             }
             ForEach(Category.allCases, id: \.self) { c in
@@ -326,10 +328,16 @@ struct Folders: View {
         .padding(.leading, 28)
     }
 
-    private var hasActions: Bool { editable || (tool.folderFile != nil && Store.vsCode != nil) }
+    private var hasActions: Bool { editable || (tool.folderFile != nil && Store.vsCode != nil) || Instructions.fileName(for: tool.id) != nil }
 
     private func actions(_ f: FolderAccess) -> some View {
         HStack(spacing: 8) {
+            if f.exists, let name = store.projectFileName(f.path, tool) {
+                Button(name.lowercased()) { store.instructions = .project(f.path) }
+                    .controlSize(.small)
+                    .help("Read and edit this project's instructions")
+                    .accessibilityLabel("Check \(name) in \(f.path)")
+            }
             if let file = tool.folderFile, Store.vsCode != nil {
                 Button("Show line in VS Code", systemImage: "chevron.left.forwardslash.chevron.right") { store.showInVSCode(file, folder: f.path) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -344,6 +352,7 @@ struct Folders: View {
             }
         }
         .fixedSize()
+        .gridColumnAlignment(.trailing)
     }
 
     private func table(_ rows: [FolderAccess]) -> some View {
@@ -459,7 +468,11 @@ struct TrustStatus: View {
             for t in r.tools where scheme == "light" || t.id == "openai" { save(ToolDetail(tool: t, days: r.logDays).environmentObject(store), 860, look, "\(dir)/\(t.id)-\(scheme).png") }
             // Real folders, so the page shows what this Mac has. It only reads them.
             let real = Store(); real.report = r
-            for t in r.tools where Instructions.fileName(for: t.id) != nil { save(InstructionsPage(tool: t).frame(height: 600).environmentObject(real), 860, look, "\(dir)/\(t.id)-instructions-\(scheme).png") }
+            for t in r.tools where Instructions.fileName(for: t.id) != nil { save(InstructionsPage(tool: t, scope: .global).frame(height: 600).environmentObject(real), 860, look, "\(dir)/\(t.id)-instructions-\(scheme).png") }
+            if let t = r.tools.first(where: { $0.id == "claude-code" }), let f = t.folders.first(where: { $0.exists && $0.basis == Scanner.trusted && real.projectFileName($0.path, t) != nil }) {
+                save(InstructionsPage(tool: t, scope: .project(f.path)).frame(height: 600).environmentObject(real), 860, look, "\(dir)/claude-code-project-\(scheme).png")
+                save(Folders(tool: t, days: r.logDays).environmentObject(real), 860, look, "\(dir)/folders-\(scheme).png")
+            }
         }
     }
     static func save(_ v: some View, _ width: CGFloat, _ look: NSAppearance.Name, _ path: String) {
