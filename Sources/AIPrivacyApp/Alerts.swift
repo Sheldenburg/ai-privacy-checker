@@ -80,19 +80,26 @@ import UserNotifications
 
     // MARK: Trusted folders
 
-    /// Folders whose trust was removed since the app opened, newest first, so it can be undone.
-    @Published private(set) var untrusted: [String] = []
+    /// Folders that stopped being trusted since the app opened, newest first. Each group was one click, so it has one undo.
+    @Published private(set) var untrusted: [[String]] = []
     @Published private(set) var trustProblem: String?
 
-    /// `path` as shown in the report, with ~ for the home folder.
-    func setTrust(_ path: String, _ trusted: Bool) {
+    /// `paths` are as shown in the report, with ~ for the home folder.
+    func stopTrusting(_ paths: [String]) { changeTrust(paths, false) }
+    func undo(_ paths: [String]) { changeTrust(paths, true) }
+
+    /// Checks again that each folder is gone, because one may have come back since the scan.
+    func removeMissing(_ paths: [String]) { stopTrusting(paths.filter { !home.exists(home.expand($0)) }) }
+
+    private func changeTrust(_ paths: [String], _ trusted: Bool) {
+        guard !paths.isEmpty else { return }
         let home = home
         Task {
             do {
-                try await Task.detached { try TrustFile(home).set(home.expand(path), trusted: trusted) }.value
+                try await Task.detached { try TrustFile(home).set(paths.map(home.expand), trusted: trusted) }.value
                 trustProblem = nil
-                untrusted.removeAll { $0 == path }
-                if !trusted { untrusted.insert(path, at: 0) }
+                untrusted.removeAll { $0 == paths }
+                if !trusted { untrusted.insert(paths, at: 0) }
                 scan()
             } catch { trustProblem = error.localizedDescription }
         }
@@ -109,6 +116,22 @@ import UserNotifications
         let file = URL(fileURLWithPath: home.expand(path)), ws = NSWorkspace.shared
         if ws.urlForApplication(toOpen: file) != nil, ws.open(file) { return }
         ws.open([file], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"), configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// VS Code's own command-line tool, which can open a file at a line. Nil when VS Code isn't installed.
+    static let vsCode: URL? = ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"].lazy
+        .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.appendingPathComponent("Contents/Resources/app/bin/code") }
+        .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+
+    /// Opens a settings file in VS Code, at the line for `folder` or where the folder list starts.
+    func showInVSCode(_ path: String, folder: String? = nil) {
+        guard let tool = Self.vsCode else { return }
+        let file = home.expand(path), line = SettingsLine.find(file, folder: folder.map(home.expand)) ?? 1
+        let p = Process()
+        p.executableURL = tool
+        p.arguments = ["--goto", "\(file):\(line)"]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        do { try p.run(); trustProblem = nil } catch { trustProblem = "Couldn't open VS Code: \(error.localizedDescription)" }
     }
 
     // MARK: Notifications

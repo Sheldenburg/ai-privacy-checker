@@ -2,7 +2,7 @@ import Foundation
 
 /// Changes whether Claude Code trusts a folder, in ~/.claude.json.
 /// Like saving instructions, this edits another tool's file, so it only runs when someone clicks a button.
-/// It replaces that one `true` or `false` and leaves every other byte alone, because the file also holds account details.
+/// It replaces only the `true` or `false` of the chosen folders and leaves every other byte alone, because the file also holds account details.
 public struct TrustFile: Sendable {
     public enum Problem: Error, LocalizedError {
         case unreadable, notListed, busy, unexpected
@@ -11,7 +11,7 @@ public struct TrustFile: Sendable {
             case .unreadable: "Couldn't read ~/.claude.json. Nothing was changed."
             case .notListed: "This folder is no longer in ~/.claude.json. Nothing was changed."
             case .busy: "Claude Code is saving this file right now. Nothing was changed. Try again in a moment."
-            case .unexpected: "The edit would have changed more than this folder, so nothing was saved."
+            case .unexpected: "The edit would have changed more than the chosen folders, so nothing was saved."
             }
         }
     }
@@ -19,11 +19,14 @@ public struct TrustFile: Sendable {
     let url: URL
     public init(_ home: Home) { url = URL(fileURLWithPath: home(".claude.json")).resolvingSymlinksInPath() }
 
-    public func set(_ folder: String, trusted: Bool) throws {
+    public func set(_ folder: String, trusted: Bool) throws { try set([folder], trusted: trusted) }
+
+    /// Changes all the folders in one save, or none of them.
+    public func set(_ folders: [String], trusted: Bool) throws {
         try locked {
             for _ in 0..<5 {
                 guard let before = try? Data(contentsOf: url) else { throw Problem.unreadable }
-                let after = try Self.edit(before, folder: folder, trusted: trusted)
+                let after = try folders.reduce(before) { try Self.edit($0, folder: $1, trusted: trusted) }
                 if after == before { return }
                 let fm = FileManager.default
                 let mode = (try? fm.attributesOfItem(atPath: url.path)[.posixPermissions]) ?? 0o600

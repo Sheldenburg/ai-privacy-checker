@@ -52,8 +52,9 @@ release: macOS treats a new one as a different app and drops its permissions.
 ## Trusted folders
 
 The Claude Code and Codex pages show which file stores your trusted folders, with buttons to show it in Finder or open it.
-On the Claude Code page you can also remove folders one at a time, and undo it. Claude Code then asks before trusting
-that folder again. Removing a folder doesn't limit access while Claude Code runs with approvals bypassed.
+If VS Code is installed, you can also jump straight to the list or to one folder's line.
+On the Claude Code page you can also stop trusting a folder, or clear every folder that no longer exists, and undo it.
+This never deletes a folder or file. Claude Code then asks before trusting that folder again. It doesn't limit access while Claude Code runs with approvals bypassed.
 
 ## Agent instructions
 
@@ -82,9 +83,9 @@ Usage overrides settings: a tool whose settings look safe is still flagged if it
 
 ## Privacy
 
-- Scanning is read-only. The app changes a tool's file only when you click a button. **Remove** and **Undo** next to a Claude
-  Code trusted folder switch one `true` or `false` in `~/.claude.json` and nothing else. **Save** on an instructions page writes
-  the file you edited, unless it changed on disk after you opened it. The only data it saves for itself is its own list of known access, in
+- Scanning is read-only. The app changes a tool's file only when you click a button. **Stop trusting**, **Remove all missing** and
+  **Undo** on the Claude Code page switch the `true` or `false` of those folders in `~/.claude.json` and nothing else. **Save** on an
+  instructions page writes the file you edited, unless it changed on disk after you opened it. The only data it saves for itself is its own list of known access, in
   `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
 - No network code.
 - Secrets are reported by name or location. Their values are never stored or shown.
