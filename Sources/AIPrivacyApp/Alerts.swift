@@ -114,6 +114,23 @@ import UserNotifications
         case .project(let folder): Instructions.project(folder, for: tool.id, home: home)
         }
     }
+    /// Text is loaded before the page changes, so a page never appears without it.
+    func openInstructions(_ scope: InstructionScope, _ tool: Tool) {
+        if let f = instructionFiles(tool, scope).first { try? loadDraft(f.path) }
+        instructions = scope
+    }
+    func openIncluded(_ path: String) {
+        try? loadDraft(path)
+        included.append(path)
+    }
+    /// Reads a file, keeping an unsaved edit unless `fresh`. The page shows the error if this fails.
+    func loadDraft(_ path: String, fresh: Bool = false) throws {
+        guard fresh || drafts[path]?.dirty != true else { return }
+        do {
+            let text = try Instructions.read(path)
+            drafts[path] = Draft(text: text ?? "", original: text)
+        } catch { drafts[path] = nil; throw error }
+    }
     func instructionFile(_ path: String) -> InstructionFile { Instructions.file(path, home: home) }
     /// Leaves out files already open on the way here, which can include each other.
     func includes(in text: String, at path: String, _ tool: Tool) -> [String] {

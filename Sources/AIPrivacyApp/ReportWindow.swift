@@ -223,7 +223,7 @@ struct ToolDetail: View {
                 }
                 if let name = Instructions.fileName(for: tool.id) {
                     Spacer(minLength: 12)
-                    Button("Check \(name.lowercased())") { store.instructions = .global }
+                    Button("Check \(name.lowercased())") { store.openInstructions(.global, tool) }
                         .help("Read and edit the instructions this tool follows in every project")
                 }
             }
@@ -333,7 +333,7 @@ struct Folders: View {
     private func actions(_ f: FolderAccess) -> some View {
         HStack(spacing: 8) {
             if f.exists, let name = store.projectFileName(f.path, tool) {
-                Button(name.lowercased()) { store.instructions = .project(f.path) }
+                Button(name.lowercased()) { store.openInstructions(.project(f.path), tool) }
                     .controlSize(.small)
                     .help("Read and edit this project's instructions")
                     .accessibilityLabel("Check \(name) in \(f.path)")

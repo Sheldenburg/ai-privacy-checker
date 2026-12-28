@@ -47,7 +47,7 @@ struct InstructionsPage: View {
             if let file {
                 HStack(spacing: 12) {
                     if files.count > 1, parent == nil {
-                        Picker("File", selection: $selected) {
+                        Picker("File", selection: .init(get: { selected }, set: { if let p = $0 { try? store.loadDraft(p) }; selected = $0 })) {
                             ForEach(files) { f in Text(label(f)).tag(Optional(f.path)) }
                         }
                         .labelsHidden().fixedSize().accessibilityLabel("File")
@@ -65,7 +65,13 @@ struct InstructionsPage: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
                         .frame(minHeight: 200)
-                } else { Spacer() }
+                } else {
+                    VStack(spacing: 10) {
+                        Text(problem ?? "The text of this file hasn't loaded.").foregroundStyle(.secondary)
+                        Button("Try again") { load() }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     status(file).font(.callout).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 12)
@@ -90,11 +96,11 @@ struct InstructionsPage: View {
 
     @ViewBuilder private func includeButton(_ paths: [String]) -> some View {
         if paths.count == 1 {
-            Button("Open \(name(paths[0]))") { store.included.append(paths[0]) }
+            Button("Open \(name(paths[0]))") { store.openIncluded(paths[0]) }
                 .help("This file includes \(store.short(paths[0])), so \(agent) reads it too")
         } else if !paths.isEmpty {
             Menu("Open included file") {
-                ForEach(paths, id: \.self) { p in Button(store.short(p)) { store.included.append(p) } }
+                ForEach(paths, id: \.self) { p in Button(store.short(p)) { store.openIncluded(p) } }
             }
             .fixedSize().help("\(agent) reads these files too")
         }
@@ -113,7 +119,7 @@ struct InstructionsPage: View {
     }
 
     @ViewBuilder private func status(_ f: InstructionFile) -> some View {
-        if let problem { Text(problem).foregroundStyle(.red) }
+        if let problem, draft != nil { Text(problem).foregroundStyle(.red) }
         else if saved { Text("Saved. New sessions will use it.").foregroundStyle(.secondary) }
         else if draft?.dirty == true { Text("Not saved yet").foregroundStyle(.secondary) }
         else if !f.exists { Text("This file doesn't exist yet. Write something and save to create it.").foregroundStyle(.secondary) }
@@ -127,11 +133,8 @@ struct InstructionsPage: View {
     /// Reads the file, keeping an unsaved edit unless `fresh`.
     private func load(fresh: Bool = false) {
         problem = nil; conflict = false; saved = false
-        guard let path = current, fresh || store.drafts[path]?.dirty != true else { return }
-        do {
-            let text = try Instructions.read(path)
-            store.drafts[path] = Draft(text: text ?? "", original: text)
-        } catch { store.drafts[path] = nil; problem = error.localizedDescription }
+        guard let path = current else { return }
+        do { try store.loadDraft(path, fresh: fresh) } catch { problem = error.localizedDescription }
         if fresh { refresh() }
     }
 
