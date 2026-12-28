@@ -3,11 +3,11 @@ import Foundation
 /// What a tool actually did, taken from the session logs it keeps on this Mac.
 /// Only modes, file paths and counts leave this type. Prompts and file contents are never kept.
 public struct Activity: Sendable {
-    public var modes: [String: Int] = [:]
+    /// Claude Code: the permission mode of each session's latest prompt.
+    public var lastMode: [String: (at: String, mode: String)] = [:]
     public var folders: [String: (reads: Int, writes: Int)] = [:]
     public var sensitive: [String: Int] = [:]
     public var commands = 0
-    public var turns: Int { modes.values.reduce(0, +) }
 
     public var topFolders: [FolderUse] {
         folders.map { FolderUse(path: $0.key, reads: $0.value.reads, writes: $0.value.writes) }
@@ -23,13 +23,12 @@ public struct Activity: Sendable {
             let isTool = line.has("\"tool_use\"") && line.has("\"assistant\"")
             guard isTool || line.has("\"permissionMode\""), let d = line.json(),
                   let ts = d.str("timestamp"), ts >= cutoff else { return }
-            // Resumed sessions copy earlier lines into a new file.
-            if d.str("type") == "user", let mode = d.str("permissionMode") {
-                if let id = d.str("uuid"), !seen.insert(id).inserted { return }
-                a.modes[mode, default: 0] += 1
+            if d.str("type") == "user", let mode = d.str("permissionMode"), let id = d.str("sessionId"), ts >= a.lastMode[id]?.at ?? "" {
+                a.lastMode[id] = (ts, mode)
             }
             guard d.str("type") == "assistant", let blocks = d.dict("message")?["content"] as? [[String: Any]] else { return }
             for b in blocks where b.str("type") == "tool_use" {
+                // Resumed sessions copy earlier lines into a new file.
                 if let id = b.str("id"), !seen.insert(id).inserted { continue }
                 let name = b.str("name") ?? ""
                 if name == "Bash" { a.commands += 1 }
@@ -71,11 +70,20 @@ public struct Activity: Sendable {
             guard line.has("\"turn_context\"", within: 300), let d = line.json(), d.str("type") == "turn_context",
                   let ts = d.str("timestamp"), ts >= cutoff, let p = d.dict("payload") else { return }
             if let id = p.str("turn_id"), !seen.insert(id).inserted { return }
-            let mode = p.dict("sandbox_policy")?.str("type") ?? p.str("sandbox_policy") ?? "unknown"
-            a.modes[mode, default: 0] += 1
             if let cwd = p.str("cwd") { a.folders[cwd, default: (0, 0)].reads += 1 }
         }
         return a
+    }
+
+    /// The access level of the latest turn in one Codex session log.
+    static func codexLevel(_ log: String) -> (sandbox: String, approval: String?)? {
+        var last: (String, String?)?
+        eachLine(of: URL(fileURLWithPath: log)) { line in
+            guard line.has("\"turn_context\"", within: 300), let d = line.json(), d.str("type") == "turn_context", let p = d.dict("payload"),
+                  let s = p.dict("sandbox_policy")?.str("type") ?? p.str("sandbox_policy") else { return }
+            last = (s, p.str("approval_policy"))
+        }
+        return last
     }
 
     // MARK: Files
@@ -97,16 +105,20 @@ public struct Activity: Sendable {
     static func eachLine(in dir: String, newerThan: Date, _ body: (Line) -> Void) {
         guard let en = FileManager.default.enumerator(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         for case let url as URL in en where url.pathExtension == "jsonl" {
-            guard let m = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, m > newerThan,
-                  let data = try? Data(contentsOf: url, options: .alwaysMapped) else { continue }
-            data.withUnsafeBytes { raw in
-                guard var p = raw.baseAddress else { return }
-                let end = p + raw.count
-                while p < end {
-                    let stop = memchr(p, 10, end - p).map { UnsafeRawPointer($0) } ?? end
-                    if stop > p { autoreleasepool { body(Line(base: p, count: stop - p)) } }
-                    p = stop + 1
-                }
+            guard let m = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, m > newerThan else { continue }
+            eachLine(of: url, body)
+        }
+    }
+
+    static func eachLine(of file: URL, _ body: (Line) -> Void) {
+        guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { return }
+        data.withUnsafeBytes { raw in
+            guard var p = raw.baseAddress else { return }
+            let end = p + raw.count
+            while p < end {
+                let stop = memchr(p, 10, end - p).map { UnsafeRawPointer($0) } ?? end
+                if stop > p { autoreleasepool { body(Line(base: p, count: stop - p)) } }
+                p = stop + 1
             }
         }
     }
