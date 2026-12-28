@@ -9,7 +9,13 @@ import UserNotifications
 
     @Published var report: Report?
     @Published var scanning = false
-    @Published var selection: String? = "overview"
+    @Published var selection: String? = "overview" { didSet { if selection != oldValue { instructions = nil } } }
+    /// The second page of the selected tool, for its CLAUDE.md or similar.
+    @Published var instructions: InstructionScope? { didSet { included = [] } }
+    /// Files opened from that page because it includes them, such as AGENTS.md. The last one is showing.
+    @Published var included: [String] = []
+    /// Edits by file path.
+    @Published var drafts: [String: Draft] = [:]
     @Published private(set) var watch: AccessWatch
     @Published private(set) var seenUntil: Date
     @Published private(set) var alertsOn = false
@@ -50,6 +56,7 @@ import UserNotifications
 
     func showReport(_ page: String = "overview") {
         selection = page
+        instructions = nil
         openRequests += 1
     }
 
@@ -98,6 +105,40 @@ import UserNotifications
                 scan()
             } catch { trustProblem = error.localizedDescription }
         }
+    }
+
+    func short(_ path: String) -> String { home.short(path) }
+    func instructionFiles(_ tool: Tool, _ scope: InstructionScope) -> [InstructionFile] {
+        switch scope {
+        case .global: Instructions.global(for: tool.id, home: home)
+        case .project(let folder): Instructions.project(folder, for: tool.id, home: home)
+        }
+    }
+    /// Text is loaded before the page changes, so a page never appears without it.
+    func openInstructions(_ scope: InstructionScope, _ tool: Tool) {
+        if let f = instructionFiles(tool, scope).first { try? loadDraft(f.path) }
+        instructions = scope
+    }
+    func openIncluded(_ path: String) {
+        try? loadDraft(path)
+        included.append(path)
+    }
+    /// Reads a file, keeping an unsaved edit unless `fresh`. The page shows the error if this fails.
+    func loadDraft(_ path: String, fresh: Bool = false) throws {
+        guard fresh || drafts[path]?.dirty != true else { return }
+        do {
+            let text = try Instructions.read(path)
+            drafts[path] = Draft(text: text ?? "", original: text)
+        } catch { drafts[path] = nil; throw error }
+    }
+    func instructionFile(_ path: String) -> InstructionFile { Instructions.file(path, home: home) }
+    /// Leaves out files already open on the way here, which can include each other.
+    func includes(in text: String, at path: String, _ tool: Tool) -> [String] {
+        Instructions.included(in: text, at: path, for: tool.id, home: home).filter { !included.contains($0) }
+    }
+    func projectFileName(_ folder: String, _ tool: Tool) -> String? {
+        var h = home; h.fullDisk = report?.canReadMacPermissions ?? false
+        return Instructions.projectFileName(folder, for: tool.id, home: h)
     }
 
     func reveal(_ path: String) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: home.expand(path))]) }

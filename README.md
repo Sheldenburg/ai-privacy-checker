@@ -56,6 +56,19 @@ If VS Code is installed, you can also jump straight to the list or to one folder
 On the Claude Code page you can also stop trusting a folder, or clear every folder that no longer exists, and undo it.
 This never deletes a folder or file. Claude Code then asks before trusting that folder again. It doesn't limit access while Claude Code runs with approvals bypassed.
 
+## Agent instructions
+
+Claude Code, Codex, Gemini CLI and Copilot CLI read files of standing instructions when a session starts, and you can read and
+edit them in the app:
+
+- **For all projects:** the button at the top of the tool's page, such as **Check claude.md** or **Check agents.md**.
+- **For one project:** the **claude.md** (or similar) button next to a trusted folder. It appears when the folder has such a file at
+  its top level. Folders in places macOS guards, such as Documents, always have it, because the app doesn't look inside until you click.
+
+If a `CLAUDE.md` or `GEMINI.md` includes another file with a line such as `@AGENTS.md`, a button on its page opens that file too.
+
+The vendor's built-in system prompt isn't in these files, so it isn't shown. Cursor, VS Code and the Claude app don't have this yet.
+
 ## Screen, mic and folder permissions
 
 macOS hides these from other apps unless they have Full Disk Access. That is too broad for a privacy checker, so this
@@ -76,8 +89,9 @@ Usage overrides settings: a tool whose settings look safe is still flagged if it
 
 ## Privacy
 
-- Scanning is read-only. The app changes a tool's file only when you click **Stop trusting**, **Remove all missing** or
-  **Undo** on the Claude Code page. That switches the `true` or `false` of those folders in `~/.claude.json` and nothing else. The only data it saves for itself is its own list of known access, in
+- Scanning is read-only. The app changes a tool's file only when you click a button. **Stop trusting**, **Remove all missing** and
+  **Undo** on the Claude Code page switch the `true` or `false` of those folders in `~/.claude.json` and nothing else. **Save** on an
+  instructions page writes the file you edited, unless it changed on disk after you opened it. The only data it saves for itself is its own list of known access, in
   `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
 - No network code.
 - Secrets are reported by name or location. Their values are never stored or shown.
