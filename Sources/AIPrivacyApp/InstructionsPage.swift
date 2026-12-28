@@ -27,22 +27,26 @@ struct InstructionsPage: View {
     @State private var saved = false
 
     private var agent: String { tool.id == "openai" ? "Codex" : tool.name }
-    private var file: InstructionFile? { files.first { $0.path == selected } }
-    private var draft: Draft? { selected.flatMap { store.drafts[$0] } }
+    /// The file on screen: one of this tool's own, or one that it includes.
+    private var current: String? { store.included.last ?? selected }
+    private var file: InstructionFile? { store.included.last.map(store.instructionFile) ?? files.first { $0.path == selected } }
+    private var draft: Draft? { current.flatMap { store.drafts[$0] } }
+    /// The name of the file that includes the one on screen.
+    private var parent: String? { store.included.isEmpty ? nil : (store.included.dropLast().last ?? selected).map(name) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
                 ToolIcon(tool: tool, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(scope == .global ? "Instructions for all projects" : "Instructions for this project").font(.title2.weight(.semibold))
+                    Text(parent.map { "Included in \($0)" } ?? (scope == .global ? "Instructions for all projects" : "Instructions for this project")).font(.title2.weight(.semibold))
                     Text(intro)
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let file {
                 HStack(spacing: 12) {
-                    if files.count > 1 {
+                    if files.count > 1, parent == nil {
                         Picker("File", selection: $selected) {
                             ForEach(files) { f in Text(label(f)).tag(Optional(f.path)) }
                         }
@@ -51,6 +55,7 @@ struct InstructionsPage: View {
                         Text(store.short(file.path)).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(file.path)
                     }
                     Spacer(minLength: 0)
+                    includeButton(store.includes(in: draft?.text ?? "", at: file.path, tool))
                     if file.exists { Button("Show in Finder") { store.reveal(file.path) } }
                 }
                 if let n = file.note { Text(n).font(.callout).foregroundStyle(.secondary) }
@@ -78,11 +83,26 @@ struct InstructionsPage: View {
         .frame(minWidth: 480, maxWidth: 860, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { refresh(); load() }
-        .onChange(of: selected) { load() }
+        .onChange(of: current) { load() }
+    }
+
+    private func name(_ path: String) -> String { (path as NSString).lastPathComponent }
+
+    @ViewBuilder private func includeButton(_ paths: [String]) -> some View {
+        if paths.count == 1 {
+            Button("Open \(name(paths[0]))") { store.included.append(paths[0]) }
+                .help("This file includes \(store.short(paths[0])), so \(agent) reads it too")
+        } else if !paths.isEmpty {
+            Menu("Open included file") {
+                ForEach(paths, id: \.self) { p in Button(store.short(p)) { store.included.append(p) } }
+            }
+            .fixedSize().help("\(agent) reads these files too")
+        }
     }
 
     private var intro: String {
-        switch scope {
+        if let parent, let current { return "\(parent) has an @ line for \(name(current)), so \(agent) reads both. Other tools may use this file too." }
+        return switch scope {
         case .global: "\(agent) reads this in every project, on top of \(tool.vendor)'s built-in system prompt, which isn't shown here."
         case .project(let folder): "\(agent) reads this only when it works in \(folder), on top of your instructions for all projects."
         }
@@ -101,13 +121,13 @@ struct InstructionsPage: View {
 
     private func refresh() {
         files = store.instructionFiles(tool, scope)
-        if file == nil { selected = files.first?.path }
+        if !files.contains(where: { $0.path == selected }) { selected = files.first?.path }
     }
 
     /// Reads the file, keeping an unsaved edit unless `fresh`.
     private func load(fresh: Bool = false) {
         problem = nil; conflict = false; saved = false
-        guard let path = selected, fresh || store.drafts[path]?.dirty != true else { return }
+        guard let path = current, fresh || store.drafts[path]?.dirty != true else { return }
         do {
             let text = try Instructions.read(path)
             store.drafts[path] = Draft(text: text ?? "", original: text)

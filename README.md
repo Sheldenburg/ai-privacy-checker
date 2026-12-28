@@ -65,6 +65,8 @@ edit them in the app:
 - **For one project:** the **claude.md** (or similar) button next to a trusted folder. It appears when the folder has such a file at
   its top level. Folders in places macOS guards, such as Documents, always have it, because the app doesn't look inside until you click.
 
+If a `CLAUDE.md` or `GEMINI.md` includes another file with a line such as `@AGENTS.md`, a button on its page opens that file too.
+
 The vendor's built-in system prompt isn't in these files, so it isn't shown. Cursor, VS Code and the Claude app don't have this yet.
 
 ## Screen, mic and folder permissions

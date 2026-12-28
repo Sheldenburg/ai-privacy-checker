@@ -49,9 +49,9 @@ struct ReportWindow: View {
         .toolbar {
             if (store.selection ?? "overview") != "overview" {
                 ToolbarItem(placement: .navigation) {
-                    let back = store.instructions != nil ? "Back to report" : "Back to overview"
+                    let back = !store.included.isEmpty ? "Back to the file that includes this one" : store.instructions != nil ? "Back to report" : "Back to overview"
                     Button(back, systemImage: "chevron.left") {
-                        if store.instructions != nil { store.instructions = nil } else { store.selection = "overview" }
+                        if !store.included.isEmpty { store.included.removeLast() } else if store.instructions != nil { store.instructions = nil } else { store.selection = "overview" }
                     }
                     .keyboardShortcut("[", modifiers: .command)
                     .help(back)

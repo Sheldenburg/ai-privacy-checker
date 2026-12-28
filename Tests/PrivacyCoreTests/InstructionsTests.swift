@@ -65,3 +65,21 @@ import Testing
     try FileManager.default.removeItem(atPath: file)
     #expect(throws: Instructions.Problem.changed) { try Instructions.save("mine", to: file, replacing: "theirs") }
 }
+
+@Test func instructionsFindIncludedFiles() {
+    let f = Fixture()
+    for p in ["w/AGENTS.md", "w/docs/a.md", "w/code.md", "w/span.md", "shared.md", "w/dir/x"] { f.write(p, "") }
+    let text = """
+    @AGENTS.md\r
+    See @docs/a.md, and @~/shared.md. Again @./AGENTS.md
+    Ask @someone or me@AGENTS.md about @dir and `@span.md`
+    ```
+    @code.md
+    ```
+    @CLAUDE.md
+    """
+    f.write("w/CLAUDE.md", text)
+    func found(_ tool: String) -> [String] { Instructions.included(in: text, at: f.home("w/CLAUDE.md"), for: tool, home: f.home).map(f.home.short) }
+    #expect(found("claude-code") == ["~/w/AGENTS.md", "~/w/docs/a.md", "~/shared.md"])
+    #expect(found("openai").isEmpty, "Codex doesn't include files")
+}

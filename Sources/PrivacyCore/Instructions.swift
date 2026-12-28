@@ -68,15 +68,43 @@ public enum Instructions {
         names.enumerated().compactMap { i, name in
             let path = dir + "/" + name, exists = home.exists(path)
             guard exists || i == 0 else { return nil }
-            var note: String?
-            if (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil {
-                note = "This is a link. Saving changes \(home.short(URL(fileURLWithPath: path).resolvingSymlinksInPath().path))."
-            }
+            var file = file(path, home: home)
             if tool == "openai", name == "AGENTS.md", let text = try? read(dir + "/AGENTS.override.md"), !text.allSatisfy(\.isWhitespace) {
-                note = "Codex skips this file because AGENTS.override.md is next to it."
+                file.note = "Codex skips this file because AGENTS.override.md is next to it."
             }
-            return .init(path: path, exists: exists, note: note)
+            return file
         }
+    }
+
+    public static func file(_ path: String, home: Home) -> InstructionFile {
+        let link = (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil
+        return .init(path: path, exists: home.exists(path),
+                     note: link ? "This is a link. Saving changes \(home.short(URL(fileURLWithPath: path).resolvingSymlinksInPath().path))." : nil)
+    }
+
+    /// Files that `text`, the contents of `path`, pulls in with lines such as @AGENTS.md. Only Claude Code and Gemini CLI do this.
+    /// As in those tools, an @ inside code doesn't count. Names that match no file, such as @someone, are left out.
+    public static func included(in text: String, at path: String, for tool: String, home: Home) -> [String] {
+        guard ["claude-code", "gemini-cli"].contains(tool) else { return [] }
+        var fence: String?, seen: Set<String> = [path], out: [String] = []
+        let dir = URL(fileURLWithPath: path).deletingLastPathComponent()
+        for line in text.split(whereSeparator: \.isNewline) {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if let f = fence { if t.hasPrefix(f) { fence = nil }; continue }
+            if let f = ["```", "~~~"].first(where: t.hasPrefix) { fence = f; continue }
+            let prose = t.replacingOccurrences(of: "`[^`]*`", with: "`", options: .regularExpression)
+            for word in prose.split(whereSeparator: \.isWhitespace) where word.hasPrefix("@") && word.count > 1 {
+                let name = String(word.dropFirst())
+                for n in [name, name.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?)"))] where !n.isEmpty {
+                    let full = URL(fileURLWithPath: home.expand(n), relativeTo: dir).standardizedFileURL.path
+                    var folder: ObjCBool = false
+                    guard FileManager.default.fileExists(atPath: full, isDirectory: &folder), !folder.boolValue else { continue }
+                    if seen.insert(full).inserted { out.append(full) }
+                    break
+                }
+            }
+        }
+        return out
     }
 
     /// Nil when there is no file yet.
