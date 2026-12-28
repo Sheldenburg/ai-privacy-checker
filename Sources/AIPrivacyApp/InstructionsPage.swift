@@ -25,6 +25,8 @@ struct InstructionsPage: View {
     @State private var problem: String?
     @State private var conflict = false
     @State private var saved = false
+    @State private var auditing = false
+    @State private var copied = false
 
     private var agent: String { tool.id == "openai" ? "Codex" : tool.name }
     /// The file on screen: one of this tool's own, or one that it includes.
@@ -59,6 +61,7 @@ struct InstructionsPage: View {
                     if file.exists { Button("Show in Finder") { store.reveal(file.path) } }
                 }
                 if let n = file.note { Text(n).font(.callout).foregroundStyle(.secondary) }
+                if tool.id == "claude-code", file.exists { audit(file) }
                 if draft != nil {
                     PlainEditor(text: .init(get: { store.drafts[file.path]?.text ?? "" }, set: { store.drafts[file.path]?.text = $0; saved = false }))
                         .id(file.path)
@@ -89,7 +92,33 @@ struct InstructionsPage: View {
         .frame(minWidth: 480, maxWidth: 860, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { refresh(); load() }
-        .onChange(of: current) { load() }
+        .onChange(of: current) { copied = false; load() }
+    }
+
+    private func audit(_ f: InstructionFile) -> some View {
+        let lines = Audit.lines(draft?.text ?? ""), long = lines > Audit.suggestedLines, unsaved = draft?.dirty == true
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: long ? Level.notice.symbol : "text.magnifyingglass").foregroundStyle(long ? Level.notice.color : .secondary).accessibilityHidden(true)
+            Text(long ? "\(lines.formatted()) lines. Anthropic suggests under \(Audit.suggestedLines), because Claude follows long files less closely."
+                      : "Claude can check this file for outdated or conflicting instructions.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 12)
+            if let command = store.auditCommand(f.path, scope) {
+                Button(copied ? "Command copied" : "Audit with Claude…") { copied = false; auditing = true }
+                    .disabled(unsaved).help(unsaved ? "Save or discard your changes first" : "Runs /doctor prompt-audit in Terminal")
+                    .confirmationDialog("Audit \(name(f.path)) with Claude?", isPresented: $auditing) {
+                        Button("Open Terminal") {
+                            do { try store.runInTerminal(command); problem = nil } catch { problem = "Couldn't open Terminal. Use Copy command instead." }
+                        }
+                        Button("Copy command") {
+                            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(command, forType: .string); copied = true
+                        }
+                    } message: {
+                        Text("Claude Code will run /doctor prompt-audit on this file. That sends the file to Anthropic and uses your Claude plan. It suggests edits and asks before changing anything.\n\nNeeds Claude Code 2.1.283 or later.")
+                    }
+            }
+        }
+        .font(.callout)
     }
 
     private func name(_ path: String) -> String { (path as NSString).lastPathComponent }
