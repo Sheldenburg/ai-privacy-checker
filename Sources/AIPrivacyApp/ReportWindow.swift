@@ -155,7 +155,7 @@ struct MacPermissionsPage: View {
                     if !apps.isEmpty { Divider(); PaneRow(pane: p, apps: apps) }
                 }
             }
-            Text("Command-line tools such as Claude Code use the permissions of the app you start them from, so check your terminal too. A tool listed here could ask for the permission. It doesn't mean you allowed it.")
+            Text("Command-line tools often use the permissions of the app you start them from, so check your terminal too. They can also have their own entry, usually in lower case with a plain icon, such as “claude” or “codex”. A tool listed here could ask for the permission. It doesn't mean you allowed it.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(24)
@@ -174,7 +174,7 @@ struct PaneRow: View {
                 Text(pane.meaning).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .top, spacing: 6) {
                     HStack(spacing: 3) { ForEach(apps) { ToolIcon(tool: $0, size: 18) } }
-                    Text("Look for \(apps.map(\.name).formatted(.list(type: .or)))").font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text("Look for \(apps.map { $0.id == "claude-code" ? "Claude Code (listed as “claude”)" : $0.name }.formatted(.list(type: .or)))").font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 3)
             }

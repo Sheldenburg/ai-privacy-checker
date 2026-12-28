@@ -25,10 +25,12 @@ public struct MacPane: Identifiable, Sendable {
         .init(id: "Privacy_Photos", title: "Photos", meaning: "Open your photo library.", symbol: "photo", keys: ["NSPhotoLibraryUsageDescription"]),
     ]
 
-    /// The installed AI apps that could appear on this page.
+    /// The installed AI tools that could appear on this page.
     public func candidates(_ tools: [Tool]) -> [Tool] {
         tools.filter { t in
             guard t.presence == .installed else { return false }
+            // Claude Code is a command-line tool with its own identity, so macOS can list it separately as "claude".
+            if t.id == "claude-code" { return keys.isEmpty || !Set(keys).isDisjoint(with: ["NSAppleEventsUsageDescription", "NSMicrophoneUsageDescription"]) }
             guard let p = t.appPath else { return false }
             if keys.isEmpty { return true }
             let info = NSDictionary(contentsOfFile: p + "/Contents/Info.plist") as? [String: Any] ?? [:]
