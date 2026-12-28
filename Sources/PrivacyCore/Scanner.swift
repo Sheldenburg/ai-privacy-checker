@@ -56,6 +56,8 @@ public struct Scanner {
     }
     func running(program: String? = nil, inApp: String? = nil) -> [RunningProcess] {
         procs.filter { p in
+            // Crash reporters can outlive their app by months.
+            if (p.path as NSString).lastPathComponent.contains("crashpad_handler") { return false }
             if let a = inApp, p.path.hasPrefix(a + "/") { return true }
             guard let n = program else { return false }
             return (p.path as NSString).lastPathComponent == n
@@ -80,8 +82,8 @@ public struct Scanner {
         guard !open.isEmpty else {
             return Finding(.secrets, .ok, short: "None in reach", "No common credential folders in reach", evidence: .observed)
         }
-        return Finding(.secrets, read == .auto ? .high : .notice, short: read == .auto ? "Keys readable" : "Keys, if approved",
-                       read == .auto ? "Can read your credential files without asking" : "Can read your credential files if you approve",
+        return Finding(.secrets, read == .auto ? .high : .notice, short: read == .auto ? "Keys readable" : read == .reviewed ? "Keys, AI-reviewed" : "Keys, if approved",
+                       read == .auto ? "Can read your credential files without asking" : read == .reviewed ? "Can read your credential files if an AI reviewer allows it" : "Can read your credential files if you approve",
                        "\(list(open, max: 12)). \(why)", evidence: .observed).tracked("credentials", open, "readable credential location")
     }
 
@@ -158,6 +160,20 @@ public struct Scanner {
         }
     }
 
+    /// Most permissive last, so several running sessions are judged by the loosest one.
+    static func claudeRank(_ mode: String) -> Int {
+        ["dontAsk", "plan", "default", "acceptEdits", "auto", "bypassPermissions"].firstIndex(of: mode) ?? 2
+    }
+
+    /// The mode a running session is in now: how it was started, unless a later prompt shows it was switched.
+    func claudeMode(_ p: RunningProcess, _ act: Activity) -> String? {
+        if let s = home.json(home(".claude/sessions/\(p.pid).json")), let id = s.str("sessionId"), let ms = s["startedAt"] as? Double,
+           let last = act.lastMode[id], last.at >= Date(timeIntervalSince1970: ms / 1000).ISO8601Format().dropLast() { return last.mode }
+        if p.flags.contains("--dangerously-skip-permissions") { return "bypassPermissions" }
+        let flag = "--permission-mode="
+        return p.flags.last { $0.hasPrefix(flag) }.map { String($0.dropFirst(flag.count)) }
+    }
+
     func claudeCode() -> Tool {
         let file = home(".claude/settings.json")
         let s = home.json(file) ?? [:], state = home.json(home(".claude.json")) ?? [:], env = s.dict("env")
@@ -169,22 +185,24 @@ public struct Scanner {
         let act = Activity.claude(home, days: days, now: now)
         let perms = s.dict("permissions") ?? [:]
         let configured = perms.str("defaultMode") ?? "default"
-        let liveBypass = live.filter { $0.flags.contains("--dangerously-skip-permissions") || $0.flags.contains("--permission-mode=bypassPermissions") }
-        let bypassed = act.modes["bypassPermissions"] ?? 0
-        let mode = !liveBypass.isEmpty || bypassed > 0 ? "bypassPermissions" : configured
+        // Only what is running now counts. Earlier sessions say nothing about the current setup.
+        let modes = live.map { claudeMode($0, act) ?? configured }
+        let mode = modes.max { Self.claudeRank($0) < Self.claudeRank($1) } ?? configured
+        let source = live.isEmpty ? home.short(file) : "running process"
+        let evidence: Evidence = !live.isEmpty ? .observed : perms["defaultMode"] == nil ? .vendorDefault : .setting
 
         // Approvals
-        if !liveBypass.isEmpty || bypassed > 0 {
-            var d: [String] = []
-            if act.turns > 0 { d.append("\(bypassed.formatted()) of \(plural(act.turns, "prompt")) in the last \(days) days ran with approvals bypassed.") }
-            if !liveBypass.isEmpty { d.append("\(plural(liveBypass.count, "running session is", "running sessions are")) in that mode now.") }
-            if configured == "default" { d.append("Your settings file doesn't set this, so it came from the app or command that started the session.") }
-            t.findings.append(Finding(.approvals, .high, short: "Bypassed", "Runs without asking you", d.joined(separator: " "), evidence: .observed,
-                                      source: "~/.claude/projects", fix: "Pick the default or plan permission mode in the app that starts Claude Code").tracked("approval-mode"))
+        if mode == "bypassPermissions" {
+            let n = modes.filter { $0 == mode }.count
+            var d = live.isEmpty ? "Your settings start every session in bypass mode." : "\(plural(n, "running session is", "running sessions are")) in bypass mode now."
+            if !live.isEmpty && configured != mode { d += " Your settings file doesn't set this, so it came from the app or command that started the session." }
+            t.findings.append(Finding(.approvals, .high, short: "Bypassed", "Runs without asking you", d, evidence: evidence, source: source,
+                                      fix: "Pick the default or plan permission mode in the app that starts Claude Code").tracked("approval-mode"))
         } else {
-            t.findings.append(Finding(.approvals, configured == "bypassPermissions" ? .high : ["auto", "acceptEdits"].contains(configured) ? .notice : .ok,
-                                      short: configured == "default" ? "Asks first" : configured, "Starts in \(configured) mode",
-                                      act.turns > 0 ? "No bypassed prompts in the last \(days) days." : "", evidence: perms["defaultMode"] == nil ? .vendorDefault : .setting, source: home.short(file)).tracked("approval-mode"))
+            t.findings.append(Finding(.approvals, ["auto", "acceptEdits"].contains(mode) ? .notice : .ok, short: mode == "default" ? "Asks first" : mode,
+                                      live.isEmpty ? "Starts in \(mode) mode" : "Running in \(mode) mode",
+                                      live.isEmpty ? "Not running now, so this is from your settings." : "No running session is in bypass mode.",
+                                      evidence: evidence, source: source).tracked("approval-mode"))
         }
         let vs = home.json(home("Library/Application Support/Code/User/settings.json")) ?? [:]
         if vs.bool("claudeCode.allowDangerouslySkipPermissions") == true {
@@ -220,7 +238,7 @@ public struct Scanner {
 
         // Folders
         let outside = Self.claudeAccess(mode, inside: false), inside = Self.claudeAccess(mode, inside: true)
-        t.folders = [.init(path: Self.everything, read: outside.0, write: outside.1, basis: mode == "bypassPermissions" ? "Bypass mode, seen in use" : "\(mode) mode", exists: true)]
+        t.folders = [.init(path: Self.everything, read: outside.0, write: outside.1, basis: mode == "bypassPermissions" ? "Bypass mode" : "\(mode) mode", exists: true)]
         t.folders += (perms.strs("additionalDirectories") ?? []).map { folder($0, inside.0, inside.1, "Extra folder in settings") }
         let projects = (state.dict("projects") ?? [:]).compactMapValues { $0 as? [String: Any] }
         t.folders += projects.filter { $0.value.bool("hasTrustDialogAccepted") == true }.keys.sorted().map { folder($0, inside.0, inside.1, Self.trusted) }
@@ -230,7 +248,7 @@ public struct Scanner {
         t.findings.append(fileFinding(outside, trusted: t.folders.dropFirst().filter(\.exists).count))
 
         // Secrets
-        t.findings.append(credentials(read: outside.0, denied: perms.strs("deny") ?? [], why: outside.0 == .auto ? "Bypass mode skips the prompt." : "Reads outside the project prompt first."))
+        t.findings.append(credentials(read: outside.0, denied: perms.strs("deny") ?? [], why: outside.0 == .auto ? "Bypass mode skips the prompt." : outside.0 == .reviewed ? "In auto mode, a reviewer decides instead of you." : "Reads outside the project prompt first."))
         t.findings.append(environment(live, tool: "Claude Code"))
         if !act.sensitive.isEmpty {
             let top = act.sensitive.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { home.short($0.key) }
@@ -308,6 +326,16 @@ public struct Scanner {
 
     // MARK: ChatGPT and Codex
 
+    /// The sessions a Codex process has loaded. One process can hold several, or none while it waits for work.
+    func codexSessions(_ p: RunningProcess, sandbox: String?, approval: String?) -> [(sandbox: String?, approval: String?)] {
+        guard (p.path as NSString).lastPathComponent == "codex" else { return [] }
+        func flag(_ n: String) -> String? { p.flags.last { $0.hasPrefix(n + "=") }.map { String($0.dropFirst(n.count + 1)) } }
+        let bypass = p.flags.contains("--dangerously-bypass-approvals-and-sandbox") || p.flags.contains("--yolo")
+        let started = (sandbox: bypass ? "danger-full-access" : flag("--sandbox") ?? sandbox, approval: bypass ? "never" : flag("--ask-for-approval") ?? approval)
+        if p.sessionLogs.isEmpty { return p.programs.contains("app-server") ? [] : [started] }
+        return p.sessionLogs.map { log in Activity.codexLevel(log).map { ($0.sandbox, $0.approval) } ?? started }
+    }
+
     func openAI() -> Tool {
         let bundle = app("ChatGPT", "Codex"), file = home(".codex/config.toml"), exe = cli("codex")
         let c = Toml(home.text(file) ?? "")
@@ -316,22 +344,28 @@ public struct Scanner {
                      presence: bundle != nil || exe != nil ? .installed : home.exists(home(".codex")) ? .leftover : .absent, running: !live.isEmpty)
         guard t.presence != .absent else { return t }
         let act = Activity.codex(home, days: days, now: now)
-        let configured = c.string("sandbox_mode"), full = act.modes["danger-full-access"] ?? 0
-        let open = full > 0 || configured == "danger-full-access" || c.string("default_permissions") == ":danger-full-access"
+        // As with Claude Code, running sessions decide, and the settings only when there are none.
+        let configured = c.string("default_permissions") == ":danger-full-access" ? "danger-full-access" : c.string("sandbox_mode")
+        let sessions = live.flatMap { codexSessions($0, sandbox: configured, approval: c.string("approval_policy")) }
+        let full = sessions.filter { $0.sandbox == "danger-full-access" }.count
+        let open = sessions.isEmpty ? configured == "danger-full-access" : full > 0
+        let sandbox = sessions.isEmpty ? configured : sessions.contains { $0.sandbox == "workspace-write" } ? "workspace-write" : sessions[0].sandbox
+        let source = sessions.isEmpty ? home.short(file) : "running process"
+        let evidence: Evidence = !sessions.isEmpty ? .observed : configured == nil ? .vendorDefault : .setting
         if open {
             t.findings.append(Finding(.approvals, .high, short: "No sandbox", "Runs with the sandbox switched off",
-                (full > 0 ? "\(full.formatted()) of \(plural(act.turns, "turn")) in the last \(days) days had full access." : "Set as the default in your config.")
-                + (configured == nil && full > 0 ? " Your config file doesn't set this, so it came from the app or command that started the session." : ""),
-                evidence: full > 0 ? .observed : .setting, source: full > 0 ? "~/.codex/sessions" : home.short(file), fix: "Choose a more limited access level in the Codex composer, or run /permissions in the CLI").tracked("approval-mode"))
+                (full > 0 ? "\(plural(full, "running session has", "running sessions have")) full access now." : "Set as the default in your config.")
+                + (full > 0 && configured != "danger-full-access" ? " Your config file doesn't set this, so it came from the app or command that started the session." : ""),
+                evidence: evidence, source: source, fix: "Choose a more limited access level in the Codex composer, or run /permissions in the CLI").tracked("approval-mode"))
         } else {
-            t.findings.append(Finding(.approvals, .ok, short: "Sandboxed", "Runs in a sandbox (\(configured ?? "default"))",
-                act.turns > 0 ? "No full-access turns in the last \(days) days." : "", evidence: act.turns > 0 ? .observed : configured == nil ? .vendorDefault : .setting, source: home.short(file)))
+            t.findings.append(Finding(.approvals, .ok, short: "Sandboxed", "Runs in a sandbox (\(sandbox ?? "default"))",
+                sessions.isEmpty ? "No session is running now, so this is from your settings." : "No running session has full access.", evidence: evidence, source: source))
         }
-        if c.string("approval_policy") == "never" {
-            t.findings.append(Finding(.approvals, .high, short: "Never asks", "Approval prompts are turned off", evidence: .setting, source: home.short(file), fix: "Set approval_policy = \"on-request\""))
+        if sessions.isEmpty ? c.string("approval_policy") == "never" : sessions.contains(where: { $0.approval == "never" }) {
+            t.findings.append(Finding(.approvals, .high, short: "Never asks", "Approval prompts are turned off", evidence: sessions.isEmpty ? .setting : .observed, source: source, fix: "Set approval_policy = \"on-request\""))
         }
-        let writeOut: Access = open ? .auto : .ask, writeIn: Access = open || configured != "read-only" ? .auto : .ask
-        t.folders = [.init(path: Self.everything, read: .auto, write: writeOut, basis: open ? "Full access, seen in use" : "Sandbox allows reading", exists: true)]
+        let writeOut: Access = open ? .auto : .ask, writeIn: Access = open || sandbox != "read-only" ? .auto : .ask
+        t.folders = [.init(path: Self.everything, read: .auto, write: writeOut, basis: open ? "Full access" : "Sandbox allows reading", exists: true)]
         t.folders += c.children(of: "projects").filter { c.string("projects", $0, "trust_level") == "trusted" }.sorted().map { folder($0, .auto, writeIn, Self.trusted) }
         if home.exists(file) { t.folderFile = home.short(file) }
         t.folderNote = "Even in its read-only and workspace sandboxes, Codex can normally read your whole disk. The sandbox limits writing and network access."
@@ -453,9 +487,9 @@ public struct Scanner {
         let open = live.contains { $0.flags.contains("--allow-all-tools") || $0.flags.contains("--allow-all") || $0.flags.contains("--yolo") }
         t.findings.append(Finding(.approvals, open ? .high : .ok, short: open ? "Bypassed" : "Asks first", open ? "A running session has all tools allowed" : "Asks before using tools", evidence: open ? .observed : .vendorDefault))
         t.folders = (c.strs("trustedFolders") ?? c.strs("trusted_folders") ?? []).map { folder($0, .auto, .ask, "Folder you trusted") }
-        t.findings.append(fileFinding((.ask, .ask), trusted: t.folders.filter(\.exists).count))
+        t.findings.append(fileFinding(open ? (.auto, .auto) : (.ask, .ask), trusted: t.folders.filter(\.exists).count))
         t.findings.append(Finding(.telemetry, .notice, short: "On by default", "Usage telemetry: on", "It can only be turned off per run, not in settings.", evidence: .vendorDefault, source: "docs.github.com", fix: "Start it with --disable-client-telemetry"))
-        t.findings.append(credentials(read: .ask, why: "Paths outside the current folder prompt first."))
+        t.findings.append(credentials(read: open ? .auto : .ask, why: open ? "A running session has all tools allowed." : "Paths outside the current folder prompt first."))
         t.findings.append(environment(live, tool: "Copilot CLI"))
         let mcp = home(".copilot/mcp-config.json")
         t.findings += connectors(home.json(mcp)?.dict("mcpServers") ?? [:], file: mcp)
@@ -467,19 +501,22 @@ public struct Scanner {
         var t = Tool(id: "gemini-cli", name: "Gemini CLI", vendor: "Google", symbol: "terminal",
                      presence: cli("gemini") != nil ? .installed : home.exists(file) ? .leftover : .absent, running: !live.isEmpty)
         guard t.presence != .absent else { return t }
-        let open = live.contains { $0.flags.contains("--yolo") || $0.flags.contains("--approval-mode=yolo") }
-        let mode = s.dict("general")?.str("defaultApprovalMode")
+        let configured = s.dict("general")?.str("defaultApprovalMode"), flag = "--approval-mode="
+        let modes = live.map { p in
+            p.flags.contains("--yolo") || p.flags.contains("-y") ? "yolo" : p.flags.last { $0.hasPrefix(flag) }.map { String($0.dropFirst(flag.count)) } ?? configured ?? "default"
+        }
+        let open = modes.contains("yolo"), mode = modes.contains("auto_edit") ? "auto_edit" : modes.first ?? configured
         t.findings.append(Finding(.approvals, open ? .high : mode == "auto_edit" ? .notice : .ok, short: open ? "Bypassed" : mode == "auto_edit" ? "Edits freely" : "Asks first",
-                                  open ? "A running session approves everything" : "Approval mode: \(mode ?? "default")", evidence: open ? .observed : mode == nil ? .vendorDefault : .setting, source: home.short(file)))
+                                  open ? "A running session approves everything" : "Approval mode: \(mode ?? "default")", evidence: !live.isEmpty ? .observed : mode == nil ? .vendorDefault : .setting, source: live.isEmpty ? home.short(file) : "running process"))
         t.folders = ((home.json(home(".gemini/trustedFolders.json")) ?? [:]).filter { ($0.value as? String)?.hasPrefix("TRUST") == true }).keys.sorted().map { folder($0, .auto, .ask, "Folder you trusted") }
         t.folders += (s.dict("context")?.strs("includeDirectories") ?? []).map { folder($0, .auto, .ask, "Extra folder in settings") }
-        t.findings.append(fileFinding((.ask, .ask), trusted: t.folders.filter(\.exists).count))
+        t.findings.append(fileFinding(open ? (.auto, .auto) : (.ask, .ask), trusted: t.folders.filter(\.exists).count))
         let stats = s.dict("privacy")?.bool("usageStatisticsEnabled")
         t.findings.append(Finding(.telemetry, stats == false ? .ok : .notice, short: stats == false ? "Off" : stats == nil ? "On by default" : "On", "Usage statistics: \(stats == false ? "off" : "on")", evidence: stats == nil ? .vendorDefault : .setting, source: home.short(file),
                                   fix: stats == false ? nil : "Set privacy.usageStatisticsEnabled to false in ~/.gemini/settings.json"))
         let otel = setting("GEMINI_TELEMETRY_ENABLED", env: nil, file: file, live).map { Switches.on($0.value) } ?? s.dict("telemetry")?.bool("enabled") ?? false
         t.findings.append(Finding(.telemetry, otel ? .notice : .ok, short: otel ? "OTel on" : "OTel off", "OpenTelemetry export: \(otel ? "on" : "off")", evidence: otel ? .setting : .vendorDefault, source: home.short(file)).tracked("otel"))
-        t.findings.append(credentials(read: .ask, why: "Shell commands prompt first."))
+        t.findings.append(credentials(read: open ? .auto : .ask, why: open ? "A running session approves everything." : "Shell commands prompt first."))
         t.findings.append(environment(live, tool: "Gemini CLI"))
         if s.dict("security")?.dict("environmentVariableRedaction")?.bool("enabled") != true {
             t.findings.append(Finding(.secrets, .notice, short: "Env passed on", "Doesn't hide secret variables from commands", evidence: .vendorDefault, source: home.short(file), fix: "Turn on security.environmentVariableRedaction.enabled"))

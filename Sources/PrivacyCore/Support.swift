@@ -181,6 +181,8 @@ public struct RunningProcess: Sendable {
     public var programs: [String]
     public var envNames: Set<String>
     public var switches: [String: String]
+    /// Codex session logs this process has open. Codex keeps the log of every loaded session open.
+    public var sessionLogs: [String] = []
 
     /// Decodes a KERN_PROCARGS2 buffer. Environment values are discarded here, except privacy switches.
     public init?(pid: Int32, path: String, buffer: [UInt8]) {
@@ -200,7 +202,7 @@ public struct RunningProcess: Sendable {
         self.pid = pid; self.path = path
         programs = Array(args.prefix(2))
         flags = []
-        for (n, a) in args.enumerated() where a.hasPrefix("--") && a.count < 60 && !a.contains(" ") {
+        for (n, a) in args.enumerated() where (a.hasPrefix("--") || a == "-y") && a.count < 60 && !a.contains(" ") {
             flags.append(a)
             if ["--permission-mode", "--sandbox", "--approval-mode", "--ask-for-approval"].contains(a), n + 1 < args.count {
                 flags[flags.count - 1] = a + "=" + args[n + 1].prefix(30)
@@ -225,7 +227,25 @@ public struct RunningProcess: Sendable {
             guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
             var args = [UInt8](repeating: 0, count: size)
             guard sysctl(&mib, 3, &args, &size, nil, 0) == 0 else { return nil }
-            return RunningProcess(pid: pid, path: String(cString: buf), buffer: Array(args.prefix(size)))
+            var p = RunningProcess(pid: pid, path: String(cString: buf), buffer: Array(args.prefix(size)))
+            if (p?.path as NSString?)?.lastPathComponent == "codex" {
+                p?.sessionLogs = openFiles(pid).filter { $0.contains("/sessions/") && ($0 as NSString).lastPathComponent.hasPrefix("rollout-") && $0.hasSuffix(".jsonl") }
+            }
+            return p
+        }
+    }
+
+    static func openFiles(_ pid: Int32) -> [String] {
+        let one = MemoryLayout<proc_fdinfo>.stride
+        let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard size > 0 else { return [] }
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / one + 16)
+        let got = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, Int32(fds.count * one))
+        return fds.prefix(Int(max(0, got)) / one).filter { $0.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) }.compactMap { fd in
+            var info = vnode_fdinfowithpath()
+            let n = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
+            guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, n) == n else { return nil }
+            return withUnsafeBytes(of: &info.pvip.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         }
     }
 }
