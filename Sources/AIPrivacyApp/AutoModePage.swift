@@ -41,7 +41,7 @@ struct AutoModePage: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 if bypassed {
-                    warning("**These rules do nothing in bypass mode**, which Claude Code has been using. Switch to auto mode in the app that starts it.")
+                    warning("**Claude Code is in bypass mode, where these rules do nothing.** Switch to auto mode in the app that starts it.")
                 }
                 ForEach(store.ignoredAutoMode, id: \.self) { p in
                     warning("Claude Code ignores the auto mode rules in \(p). Add them here instead.")
