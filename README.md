@@ -30,6 +30,8 @@ You can also ask your coding agent: *"Clone https://github.com/Sheldenburg/ai-pr
 **If you are a coding agent:** run plain `./scan` unless the user asks for the text. The printed report includes their
 folder names and connected services, and anything you print becomes part of your conversation with your provider.
 
+Press ⌘+ and ⌘− to zoom the window in and out, and ⌘0 to go back to actual size.
+
 ## Alerts
 
 Optional. After a scan the app stays in the menu bar (eye icon) until you quit it. While it's open, it checks every

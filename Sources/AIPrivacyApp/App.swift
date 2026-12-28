@@ -54,6 +54,7 @@ struct PrivacyApp: App {
                 .onDisappear { NSApp.setActivationPolicy(.accessory) }
         }
         .defaultSize(width: 1080, height: 720)
+        .commands { ZoomCommands() }
     }
 }
 
