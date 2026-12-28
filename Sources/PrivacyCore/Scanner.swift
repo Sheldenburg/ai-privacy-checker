@@ -136,7 +136,8 @@ public struct Scanner {
         let full = home.expand(p)
         return .init(path: home.short(full), read: read, write: write, basis: basis, exists: home.exists(full))
     }
-    static let everything = "Everything your account can open"
+    public static let everything = "Everything your account can open"
+    public static let trusted = "Folder you trusted"
     func use(_ a: Activity) -> [FolderUse] {
         a.topFolders.prefix(8).map { .init(path: home.short($0.path), reads: $0.reads, writes: $0.writes) }
     }
@@ -207,7 +208,8 @@ public struct Scanner {
         t.folders = [.init(path: Self.everything, read: outside.0, write: outside.1, basis: mode == "bypassPermissions" ? "Bypass mode, seen in use" : "\(mode) mode", exists: true)]
         t.folders += (perms.strs("additionalDirectories") ?? []).map { folder($0, inside.0, inside.1, "Extra folder in settings") }
         let projects = (state.dict("projects") ?? [:]).compactMapValues { $0 as? [String: Any] }
-        t.folders += projects.filter { $0.value.bool("hasTrustDialogAccepted") == true }.keys.sorted().map { folder($0, inside.0, inside.1, "Folder you trusted") }
+        t.folders += projects.filter { $0.value.bool("hasTrustDialogAccepted") == true }.keys.sorted().map { folder($0, inside.0, inside.1, Self.trusted) }
+        t.folderFile = "~/.claude.json"
         t.folderNote = "macOS separately guards Desktop, Documents and Downloads. A command-line tool uses the grant of the app that launched it, such as your terminal or editor."
         t.recentUse = use(act)
         t.findings.append(fileFinding(outside, trusted: t.folders.dropFirst().filter(\.exists).count))
@@ -315,7 +317,8 @@ public struct Scanner {
         }
         let writeOut: Access = open ? .auto : .ask, writeIn: Access = open || configured != "read-only" ? .auto : .ask
         t.folders = [.init(path: Self.everything, read: .auto, write: writeOut, basis: open ? "Full access, seen in use" : "Sandbox allows reading", exists: true)]
-        t.folders += c.children(of: "projects").filter { c.string("projects", $0, "trust_level") == "trusted" }.sorted().map { folder($0, .auto, writeIn, "Folder you trusted") }
+        t.folders += c.children(of: "projects").filter { c.string("projects", $0, "trust_level") == "trusted" }.sorted().map { folder($0, .auto, writeIn, Self.trusted) }
+        if home.exists(file) { t.folderFile = home.short(file) }
         t.folderNote = "Even in its read-only and workspace sandboxes, Codex can normally read your whole disk. The sandbox limits writing and network access."
         t.recentUse = act.topFolders.prefix(8).map { .init(path: home.short($0.path), reads: $0.reads, writes: 0) }
         t.findings.append(fileFinding((.auto, writeOut), trusted: t.folders.dropFirst().filter(\.exists).count))

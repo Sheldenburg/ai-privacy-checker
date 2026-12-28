@@ -49,6 +49,12 @@ Only needed for people who won't clone the repository. Their Macs need a build s
 The result is a disk image in `dist/` for Apple silicon and Intel Macs. Keep the same `BUNDLE_ID` for every
 release: macOS treats a new one as a different app and drops its permissions.
 
+## Trusted folders
+
+The Claude Code and Codex pages show which file stores your trusted folders, with buttons to show it in Finder or open it.
+On the Claude Code page you can also remove folders one at a time, and undo it. Claude Code then asks before trusting
+that folder again. Removing a folder doesn't limit access while Claude Code runs with approvals bypassed.
+
 ## Screen, mic and folder permissions
 
 macOS hides these from other apps unless they have Full Disk Access. That is too broad for a privacy checker, so this
@@ -69,7 +75,8 @@ Usage overrides settings: a tool whose settings look safe is still flagged if it
 
 ## Privacy
 
-- It never changes a tool's settings. The only data it saves is its own list of known access, in
+- Scanning is read-only. The app changes a tool's file only when you click **Remove** or **Undo** next to a Claude Code
+  trusted folder. That switches one `true` or `false` in `~/.claude.json` and nothing else. The only data it saves for itself is its own list of known access, in
   `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
 - No network code.
 - Secrets are reported by name or location. Their values are never stored or shown.

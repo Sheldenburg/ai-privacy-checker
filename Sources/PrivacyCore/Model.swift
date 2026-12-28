@@ -119,6 +119,8 @@ public struct Tool: Codable, Identifiable, Sendable {
     public var running: Bool
     public var folders: [FolderAccess] = []
     public var folderNote: String?
+    /// The settings file that holds the trusted folders.
+    public var folderFile: String?
     public var recentUse: [FolderUse] = []
     public var findings: [Finding] = []
 

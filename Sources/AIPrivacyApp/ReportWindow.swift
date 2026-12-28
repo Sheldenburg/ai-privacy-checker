@@ -259,31 +259,29 @@ struct FindingRow: View {
 }
 
 struct Folders: View {
+    @EnvironmentObject var store: Store
     let tool: Tool
     let days: Int
     @State private var showAll = false
+    @State private var showGone = false
+
+    private var editable: Bool { tool.id == "claude-code" }
 
     var body: some View {
-        let live = tool.folders.filter(\.exists), gone = tool.folders.count - live.count
-        let shown = showAll ? live : Array(live.prefix(8))
+        let live = tool.folders.filter(\.exists), gone = tool.folders.filter { !$0.exists }
         VStack(alignment: .leading, spacing: 10) {
+            if let f = tool.folderFile { FolderFile(path: f, editable: editable) }
+            if editable { TrustStatus(tool: tool) }
             if !live.isEmpty {
-                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
-                    GridRow { Text("Folder"); Text("Read"); Text("Write"); Text("Why") }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Divider()
-                    ForEach(shown) { f in
-                        GridRow {
-                            Text(f.path).lineLimit(1).truncationMode(.middle).help(f.path).frame(maxWidth: .infinity, alignment: .leading)
-                            access(f.read); access(f.write)
-                            Text(f.basis).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                }
-                .font(.callout)
+                table(showAll ? live : Array(live.prefix(8)))
                 if live.count > 8 { Button(showAll ? "Show fewer" : "Show \(live.count - 8) more") { showAll.toggle() }.buttonStyle(.link) }
             }
-            if gone > 0 {
-                Text("\(gone) more trusted folder\(gone == 1 ? " no longer exists" : "s no longer exist"). A new folder at the same path would be trusted straight away.").font(.callout).foregroundStyle(.secondary)
+            if !gone.isEmpty {
+                Text("\(gone.count) more trusted folder\(gone.count == 1 ? " no longer exists" : "s no longer exist"). A new folder at the same path would be trusted straight away.").font(.callout).foregroundStyle(.secondary)
+                if editable {
+                    Button(showGone ? "Hide missing folders" : "Show missing folders") { showGone.toggle() }.buttonStyle(.link)
+                    if showGone { table(gone) }
+                }
             }
             if let n = tool.folderNote { Text(n).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if !tool.recentUse.isEmpty {
@@ -305,8 +303,89 @@ struct Folders: View {
         .padding(.leading, 28)
     }
 
+    private func table(_ rows: [FolderAccess]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
+            GridRow {
+                Text("Folder"); Text("Read"); Text("Write"); Text("Why")
+                if editable { Text("") }
+            }
+            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Divider()
+            ForEach(rows) { f in
+                GridRow {
+                    Text(f.path).lineLimit(1).truncationMode(.middle).help(f.path).frame(maxWidth: .infinity, alignment: .leading)
+                    access(f.read); access(f.write)
+                    Text(f.basis).foregroundStyle(.secondary).lineLimit(1)
+                    if editable {
+                        if f.basis == Scanner.trusted {
+                            Button("Remove") { store.setTrust(f.path, false) }
+                                .controlSize(.small).disabled(store.untrusted.contains(f.path))
+                                .help("Stop trusting this folder. The folder itself isn't touched.")
+                                .accessibilityLabel("Stop trusting \(f.path)")
+                        } else { Text("") }
+                    }
+                }
+            }
+        }
+        .font(.callout)
+    }
+
     private func access(_ a: Access) -> some View {
         Text(a.label).foregroundStyle(a == .auto ? .red : a == .ask || a == .blocked ? .green : .secondary).fixedSize()
+    }
+}
+
+/// Where the trusted folders are stored, with ways to get to the file.
+struct FolderFile: View {
+    @EnvironmentObject var store: Store
+    let path: String
+    let editable: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Trusted folders are saved in \(Text(path).font(.callout.monospaced()))")
+                Text("It's a hidden file. If you can't see it in Finder, press ⌘⇧. to show hidden files. It can contain account details and keys, so don't share it.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Button("Show in Finder") { store.reveal(path) }
+            Button("Open file") { store.open(path) }
+        }
+        .font(.callout)
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// What removing a folder does, and a way back after it.
+struct TrustStatus: View {
+    @EnvironmentObject var store: Store
+    let tool: Tool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let p = store.trustProblem { Text(p).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            ForEach(store.untrusted, id: \.self) { path in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "checkmark.circle").foregroundStyle(.green).accessibilityHidden(true)
+                    Text("Removed \(path)." + (parent(of: path).map { " It's still trusted through \($0)." } ?? "")).lineLimit(2).truncationMode(.middle)
+                    Button("Undo") { store.setTrust(path, true) }.buttonStyle(.link)
+                }
+            }
+        }
+        .font(.callout)
+    }
+
+    private var note: String {
+        let bypassed = tool.folders.first { $0.path == Scanner.everything }?.write == .auto
+        return "Remove makes Claude Code ask before it trusts that folder again. Your files aren't touched."
+            + (bypassed ? " It doesn't limit access while approvals are bypassed, as they are now." : "")
+            + (tool.running ? " Claude Code is running and may put a folder back, so quit it first." : "")
+    }
+    private func parent(of path: String) -> String? {
+        tool.folders.first { $0.basis == Scanner.trusted && path.hasPrefix($0.path + "/") }?.path
     }
 }
 
@@ -326,7 +405,7 @@ struct Folders: View {
             save(Overview(report: r) { _ in }, 860, look, "\(dir)/overview-\(scheme).png")
             save(MacPermissionsPage(report: r), 860, look, "\(dir)/permissions-\(scheme).png")
             save(Changes().environmentObject(store), 860, look, "\(dir)/changes-\(scheme).png")
-            for t in r.tools where scheme == "light" || t.id == "openai" { save(ToolDetail(tool: t, days: r.logDays), 860, look, "\(dir)/\(t.id)-\(scheme).png") }
+            for t in r.tools where scheme == "light" || t.id == "openai" { save(ToolDetail(tool: t, days: r.logDays).environmentObject(store), 860, look, "\(dir)/\(t.id)-\(scheme).png") }
         }
     }
     static func save(_ v: some View, _ width: CGFloat, _ look: NSAppearance.Name, _ path: String) {

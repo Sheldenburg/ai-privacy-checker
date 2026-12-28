@@ -73,6 +73,33 @@ import UserNotifications
         notify(changes.filter(\.urgent))
     }
 
+    // MARK: Trusted folders
+
+    /// Folders whose trust was removed since the app opened, newest first, so it can be undone.
+    @Published private(set) var untrusted: [String] = []
+    @Published private(set) var trustProblem: String?
+
+    /// `path` as shown in the report, with ~ for the home folder.
+    func setTrust(_ path: String, _ trusted: Bool) {
+        let home = home
+        Task {
+            do {
+                try await Task.detached { try TrustFile(home).set(home.expand(path), trusted: trusted) }.value
+                trustProblem = nil
+                untrusted.removeAll { $0 == path }
+                if !trusted { untrusted.insert(path, at: 0) }
+                scan()
+            } catch { trustProblem = error.localizedDescription }
+        }
+    }
+
+    func reveal(_ path: String) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: home.expand(path))]) }
+    func open(_ path: String) {
+        let file = URL(fileURLWithPath: home.expand(path)), ws = NSWorkspace.shared
+        if ws.urlForApplication(toOpen: file) != nil, ws.open(file) { return }
+        ws.open([file], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"), configuration: NSWorkspace.OpenConfiguration())
+    }
+
     // MARK: Notifications
 
     func refreshAlerts() async {
