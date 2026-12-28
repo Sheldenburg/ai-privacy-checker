@@ -74,7 +74,8 @@ struct InstructionsPage: View {
             }
         }
         .padding(24)
-        .frame(maxWidth: 860, maxHeight: .infinity, alignment: .topLeading)
+        // Without a minimum, the text is measured one letter wide and its height becomes the window's minimum.
+        .frame(minWidth: 480, maxWidth: 860, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { refresh(); load() }
         .onChange(of: selected) { load() }
