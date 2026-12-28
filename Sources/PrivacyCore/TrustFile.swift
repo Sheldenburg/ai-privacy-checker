@@ -1,7 +1,7 @@
 import Foundation
 
 /// Changes whether Claude Code trusts a folder, in ~/.claude.json.
-/// This is the only place the app edits another tool's file, and it only runs when someone clicks a button.
+/// Like saving instructions, this edits another tool's file, so it only runs when someone clicks a button.
 /// It replaces that one `true` or `false` and leaves every other byte alone, because the file also holds account details.
 public struct TrustFile: Sendable {
     public enum Problem: Error, LocalizedError {

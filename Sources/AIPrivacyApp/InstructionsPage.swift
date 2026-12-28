@@ -1,0 +1,161 @@
+import PrivacyCore
+import SwiftUI
+
+/// An edit that isn't saved yet. The store keeps it, so leaving the page doesn't lose it.
+struct Draft {
+    var text: String
+    /// What the file held when it was opened. Nil when there was no file.
+    var original: String?
+    var dirty: Bool { Data(text.utf8) != Data((original ?? "").utf8) }
+}
+
+/// Shows and edits the instructions one tool reads: CLAUDE.md, AGENTS.md and so on.
+struct InstructionsPage: View {
+    @EnvironmentObject var store: Store
+    let tool: Tool
+    @State private var files: [InstructionFile] = []
+    @State private var skipped = 0
+    @State private var selected: String?
+    @State private var problem: String?
+    @State private var conflict = false
+    @State private var saved = false
+
+    private var agent: String { tool.id == "openai" ? "Codex" : tool.name }
+    private var file: InstructionFile? { files.first { $0.path == selected } }
+    private var draft: Draft? { selected.flatMap { store.drafts[$0] } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                ToolIcon(tool: tool, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Instructions for \(agent)").font(.title2.weight(.semibold))
+                    Text("\(agent) reads these files when a session starts. They add to \(tool.vendor)'s built-in system prompt, which isn't shown here.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let file {
+                HStack(spacing: 12) {
+                    Picker("File", selection: $selected) {
+                        ForEach(files) { f in Text(label(f)).tag(Optional(f.path)) }
+                    }
+                    .labelsHidden().accessibilityLabel("File")
+                    Spacer(minLength: 0)
+                    if file.exists { Button("Show in Finder") { store.reveal(file.path) } }
+                }
+                if let n = file.note { Text(n).font(.callout).foregroundStyle(.secondary) }
+                if draft != nil {
+                    PlainEditor(text: .init(get: { store.drafts[file.path]?.text ?? "" }, set: { store.drafts[file.path]?.text = $0; saved = false }))
+                        .id(file.path)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+                        .frame(minHeight: 200)
+                } else { Spacer() }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    status(file).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 12)
+                    if conflict {
+                        Button("Load the new version") { load(fresh: true) }.help("Your unsaved changes will be lost.")
+                    } else {
+                        Button("Discard changes") { load(fresh: true) }.disabled(draft?.dirty != true)
+                    }
+                    Button("Save") { save(file) }.keyboardShortcut("s", modifiers: .command).disabled(draft?.dirty != true)
+                }
+            }
+            if skipped > 0 {
+                Text("\(skipped) trusted folder\(skipped == 1 ? " wasn't" : "s weren't") checked, because macOS would ask for permission to look in Desktop, Documents, Downloads, cloud folders or external drives.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: 860, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { refresh(); load() }
+        .onChange(of: selected) { load() }
+    }
+
+    private func label(_ f: InstructionFile) -> String {
+        let path = store.short(f.path)
+        return (f.project == nil ? "All projects: \(path)" : path) + (store.drafts[f.path]?.dirty == true ? " (edited)" : f.exists ? "" : " (not created yet)")
+    }
+
+    @ViewBuilder private func status(_ f: InstructionFile) -> some View {
+        if let problem { Text(problem).foregroundStyle(.red) }
+        else if saved { Text("Saved. New sessions will use it.").foregroundStyle(.secondary) }
+        else if draft?.dirty == true { Text("Not saved yet").foregroundStyle(.secondary) }
+        else if !f.exists { Text("This file doesn't exist yet. Write something and save to create it.").foregroundStyle(.secondary) }
+    }
+
+    private func refresh() {
+        (files, skipped) = store.instructionFiles(tool)
+        // Open on something to read when only a project has a file.
+        if file == nil { selected = (files.first(where: \.exists) ?? files.first)?.path }
+    }
+
+    /// Reads the file, keeping an unsaved edit unless `fresh`.
+    private func load(fresh: Bool = false) {
+        problem = nil; conflict = false; saved = false
+        guard let path = selected, fresh || store.drafts[path]?.dirty != true else { return }
+        do {
+            let text = try Instructions.read(path)
+            store.drafts[path] = Draft(text: text ?? "", original: text)
+        } catch { store.drafts[path] = nil; problem = error.localizedDescription }
+        if fresh { refresh() }
+    }
+
+    private func save(_ f: InstructionFile) {
+        guard let d = store.drafts[f.path] else { return }
+        do {
+            try Instructions.save(d.text, to: f.path, replacing: d.original)
+            store.drafts[f.path]?.original = d.text
+            problem = nil; conflict = false; saved = true
+            refresh()
+        } catch {
+            problem = error.localizedDescription; saved = false
+            if case Instructions.Problem.changed = error { conflict = true }
+        }
+    }
+}
+
+/// A plain text editor. SwiftUI's own can turn quotes and dashes into typographic ones, which breaks commands and code.
+struct PlainEditor: NSViewRepresentable {
+    @Binding var text: String
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView(), v = scroll.documentView as! NSTextView
+        v.isRichText = false; v.allowsUndo = true; v.usesFindBar = true
+        v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false
+        v.isAutomaticTextReplacementEnabled = false; v.isAutomaticSpellingCorrectionEnabled = false
+        v.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        v.textContainerInset = NSSize(width: 8, height: 10)
+        v.setAccessibilityLabel("Instructions")
+        v.string = text
+        v.delegate = context.coordinator
+        context.coordinator.followUndo(in: v)
+        return scroll
+    }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.text = $text
+        let v = scroll.documentView as! NSTextView
+        if v.string != text { v.string = text; v.undoManager?.removeAllActions() }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var text: Binding<String>
+        private let undo = UndoManager()
+        private weak var view: NSTextView?
+        init(text: Binding<String>) { self.text = text }
+        func textDidChange(_ n: Notification) { if let v = n.object as? NSTextView { text.wrappedValue = v.string } }
+        /// Undo and redo change the view without calling textDidChange.
+        func followUndo(in view: NSTextView) {
+            for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(self, selector: #selector(undone), name: name, object: undo)
+            }
+            self.view = view
+        }
+        @objc private func undone() { if let view { text.wrappedValue = view.string } }
+        /// Its own history, so undo can't reach into another file.
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
+    }
+}

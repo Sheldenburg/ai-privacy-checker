@@ -28,24 +28,31 @@ struct ReportWindow: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 220)
         } detail: {
-            ScrollView {
-                if store.selection == "changes" {
-                    Changes().onDisappear { store.markSeen() }
-                } else if let r = store.report {
-                    if store.selection == "permissions" { MacPermissionsPage(report: r) }
-                    else if let t = r.tools.first(where: { $0.id == store.selection }) { ToolDetail(tool: t, days: r.logDays) { store.selection = "permissions" }.id(t.id) }
-                    else { Overview(report: r) { store.selection = $0 } }
-                } else {
-                    ProgressView("Checking your AI tools…").frame(maxWidth: .infinity).padding(80)
+            if store.showsInstructions, let t = store.report?.tools.first(where: { $0.id == store.selection }) {
+                InstructionsPage(tool: t).id(t.id)
+            } else {
+                ScrollView {
+                    if store.selection == "changes" {
+                        Changes().onDisappear { store.markSeen() }
+                    } else if let r = store.report {
+                        if store.selection == "permissions" { MacPermissionsPage(report: r) }
+                        else if let t = r.tools.first(where: { $0.id == store.selection }) { ToolDetail(tool: t, days: r.logDays) { store.selection = "permissions" }.id(t.id) }
+                        else { Overview(report: r) { store.selection = $0 } }
+                    } else {
+                        ProgressView("Checking your AI tools…").frame(maxWidth: .infinity).padding(80)
+                    }
                 }
             }
         }
         .toolbar {
             if (store.selection ?? "overview") != "overview" {
                 ToolbarItem(placement: .navigation) {
-                    Button("Back to overview", systemImage: "chevron.left") { store.selection = "overview" }
-                        .keyboardShortcut("[", modifiers: .command)
-                        .help("Back to overview")
+                    let back = store.showsInstructions ? "Back to report" : "Back to overview"
+                    Button(back, systemImage: "chevron.left") {
+                        if store.showsInstructions { store.showsInstructions = false } else { store.selection = "overview" }
+                    }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .help(back)
                 }
             }
             ToolbarItemGroup {
@@ -198,6 +205,7 @@ struct PaneRow: View {
 // MARK: One tool
 
 struct ToolDetail: View {
+    @EnvironmentObject var store: Store
     let tool: Tool
     let days: Int
     var checkPermissions: () -> Void = {}
@@ -210,6 +218,11 @@ struct ToolDetail: View {
                     Text(tool.name).font(.title2.weight(.semibold))
                     Text([tool.vendor, tool.version.map { "Version \($0)" }, tool.presence == .leftover ? "Not installed, settings left behind" : tool.running ? "Running now" : "Not running"]
                         .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                }
+                if let name = Instructions.fileName(for: tool.id) {
+                    Spacer(minLength: 12)
+                    Button("Check \(name.lowercased())") { store.showsInstructions = true }
+                        .help("Read and edit the standing instructions this tool follows")
                 }
             }
             ForEach(Category.allCases, id: \.self) { c in
@@ -406,6 +419,9 @@ struct TrustStatus: View {
             save(MacPermissionsPage(report: r), 860, look, "\(dir)/permissions-\(scheme).png")
             save(Changes().environmentObject(store), 860, look, "\(dir)/changes-\(scheme).png")
             for t in r.tools where scheme == "light" || t.id == "openai" { save(ToolDetail(tool: t, days: r.logDays).environmentObject(store), 860, look, "\(dir)/\(t.id)-\(scheme).png") }
+            // Real folders, so the page shows what this Mac has. It only reads them.
+            let real = Store(); real.report = r
+            for t in r.tools where Instructions.fileName(for: t.id) != nil { save(InstructionsPage(tool: t).frame(height: 600).environmentObject(real), 860, look, "\(dir)/\(t.id)-instructions-\(scheme).png") }
         }
     }
     static func save(_ v: some View, _ width: CGFloat, _ look: NSAppearance.Name, _ path: String) {

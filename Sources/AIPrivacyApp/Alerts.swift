@@ -9,7 +9,11 @@ import UserNotifications
 
     @Published var report: Report?
     @Published var scanning = false
-    @Published var selection: String? = "overview"
+    @Published var selection: String? = "overview" { didSet { if selection != oldValue { showsInstructions = false } } }
+    /// The second page of the selected tool, for its CLAUDE.md or similar.
+    @Published var showsInstructions = false
+    /// Edits by file path.
+    @Published var drafts: [String: Draft] = [:]
     @Published private(set) var watch: AccessWatch
     @Published private(set) var seenUntil: Date
     @Published private(set) var alertsOn = false
@@ -50,6 +54,7 @@ import UserNotifications
 
     func showReport(_ page: String = "overview") {
         selection = page
+        showsInstructions = false
         openRequests += 1
     }
 
@@ -91,6 +96,12 @@ import UserNotifications
                 scan()
             } catch { trustProblem = error.localizedDescription }
         }
+    }
+
+    func short(_ path: String) -> String { home.short(path) }
+    func instructionFiles(_ tool: Tool) -> ([InstructionFile], skipped: Int) {
+        var h = home; h.fullDisk = report?.canReadMacPermissions ?? false
+        return (Instructions.files(for: tool, home: h), Instructions.skipped(for: tool, home: h))
     }
 
     func reveal(_ path: String) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: home.expand(path))]) }

@@ -18,10 +18,21 @@ enum Appearance: String, CaseIterable {
 /// Opening the app again while it runs, as `./scan` does, shows the report with a fresh scan.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     var onReopen: (() -> Void)?
+    var unsaved: (() -> Int)?
     func applicationDidFinishLaunching(_ note: Notification) { Appearance.saved.apply() }
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
         onReopen?()
         return false
+    }
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        guard let n = unsaved?(), n > 0 else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = n == 1 ? "Quit without saving your changes to 1 file?" : "Quit without saving your changes to \(n) files?"
+        a.informativeText = "Your unsaved edits will be lost."
+        a.addButton(withTitle: "Cancel")
+        a.addButton(withTitle: "Quit without saving").hasDestructiveAction = true
+        NSApp.activate()
+        return a.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
     }
 }
 
@@ -56,6 +67,7 @@ struct MenuBarIcon: View {
             .accessibilityLabel(store.unseen.isEmpty ? "AI Privacy Checker" : "AI Privacy Checker, new access found")
             .task {
                 delegate.onReopen = { store.showReport(); store.scan() }
+                delegate.unsaved = { store.drafts.values.filter(\.dirty).count }
                 store.start()
                 if CommandLine.arguments.contains("--report") { store.showReport() }
             }
@@ -108,6 +120,7 @@ struct MenuPanel: View {
 
     private func open(_ id: String) {
         store.selection = id
+        store.showsInstructions = false
         openWindow(id: "report")
         NSApp.activate()
     }

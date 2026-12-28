@@ -55,6 +55,13 @@ The Claude Code and Codex pages show which file stores your trusted folders, wit
 On the Claude Code page you can also remove folders one at a time, and undo it. Claude Code then asks before trusting
 that folder again. Removing a folder doesn't limit access while Claude Code runs with approvals bypassed.
 
+## Agent instructions
+
+Claude Code, Codex, Gemini CLI and Copilot CLI read a file of standing instructions when a session starts. The button at the
+top of each tool's page (**Check claude.md**, **Check agents.md** and so on) opens a second page where you can read and edit it.
+It lists the file for all projects, plus any at the top level of folders you trusted. The vendor's built-in system prompt isn't in these files, so it isn't shown.
+Cursor, VS Code and the Claude app don't have this page yet.
+
 ## Screen, mic and folder permissions
 
 macOS hides these from other apps unless they have Full Disk Access. That is too broad for a privacy checker, so this
@@ -75,8 +82,9 @@ Usage overrides settings: a tool whose settings look safe is still flagged if it
 
 ## Privacy
 
-- Scanning is read-only. The app changes a tool's file only when you click **Remove** or **Undo** next to a Claude Code
-  trusted folder. That switches one `true` or `false` in `~/.claude.json` and nothing else. The only data it saves for itself is its own list of known access, in
+- Scanning is read-only. The app changes a tool's file only when you click a button. **Remove** and **Undo** next to a Claude
+  Code trusted folder switch one `true` or `false` in `~/.claude.json` and nothing else. **Save** on an instructions page writes
+  the file you edited, unless it changed on disk after you opened it. The only data it saves for itself is its own list of known access, in
   `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
 - No network code.
 - Secrets are reported by name or location. Their values are never stored or shown.
