@@ -25,6 +25,10 @@ public struct Scanner {
         var tools = [claudeCode(), claudeDesktop(), openAI(), cursor(), editorTool, copilotCLI(), gemini()] + launchers
         for i in tools.indices {
             if ["claude-code", "copilot-cli", "gemini-cli"].contains(tools[i].id) { tools[i].findings.append(inherited(launchers + [editorTool])) }
+            if tools[i].id == "claude-code" {
+                // It can also hold grants of its own, listed in System Settings as "claude".
+                tools[i].findings += mac.findings(clients: ["com.anthropic.claude-code"], app: "Claude Code", bundlePath: nil).filter { $0.evidence == .macOS && $0.level >= .notice }
+            }
             // Settings of an app that is gone can't do anything until it is reinstalled.
             if tools[i].presence == .leftover {
                 for j in tools[i].findings.indices where tools[i].findings[j].level == .high { tools[i].findings[j].level = .notice }
@@ -279,7 +283,7 @@ public struct Scanner {
         t.findings.append(Finding(.approvals, all ? .high : .ok, short: all ? "Browser: open" : "Browser: asks", all ? "Browser actions run without asking" : "Browser actions are not pre-approved", evidence: .setting, source: home.short(file)))
         t.findings.append(Finding(.telemetry, .unknown, short: "Can't tell", "No documented local switch for usage data", "The settings file has no documented telemetry setting to read.", evidence: .unreadable))
         t.findings.append(Finding(.telemetry, .unknown, short: "Training unknown", "Model training choice", Self.training, evidence: .unreadable, fix: "Check claude.ai/settings/data-privacy-controls"))
-        t.findings += mac.findings(clients: ["com.anthropic."], app: "Claude", bundlePath: bundle)
+        t.findings += mac.findings(clients: ["com.anthropic.claudefordesktop"], app: "Claude", bundlePath: bundle)
         t.findings.append(environment(live, tool: "Claude"))
         t.findings += connectors(servers, file: file) + browser("anthropic.claude_browser", "Claude")
         return t

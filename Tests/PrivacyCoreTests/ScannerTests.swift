@@ -111,11 +111,13 @@ func at(_ daysAgo: Double) -> String { Date.now.addingTimeInterval(-daysAgo * 86
     f.write(".local/bin/claude", "")
     let mac = MacPermissions(readable: true, grants: [
         .init(service: "kTCCServiceScreenCapture", client: "com.mitchellh.ghostty", auth: 2),
-        .init(service: "kTCCServiceMicrophone", client: "com.anthropic.claudefordesktop", auth: 0)])
+        .init(service: "kTCCServiceMicrophone", client: "com.anthropic.claudefordesktop", auth: 0),
+        .init(service: "kTCCServiceAccessibility", client: "com.anthropic.claude-code", auth: 2)])
     let r = f.scan(mac)
     #expect(r.tools.first { $0.id == "claude-desktop" }?.top(.system)?.level == .ok)
     #expect(r.tools.first { $0.name == "Ghostty" }?.top(.system)?.level == .high)
-    #expect(r.tools.first { $0.id == "claude-code" }?.top(.system)?.detail.contains("Ghostty (Record the screen)") == true)
+    #expect(r.tools.first { $0.id == "claude-code" }?.findings.contains { $0.title.contains("Claude Code: Control the Mac") } == true)
+    #expect(r.tools.first { $0.id == "claude-code" }?.findings.contains { $0.detail.contains("Ghostty (Record the screen)") } == true)
 }
 
 @Test func scannerStaysOutOfGuardedFoldersWithoutFullDiskAccess() {
@@ -133,7 +135,7 @@ func at(_ daysAgo: Double) -> String { Date.now.addingTimeInterval(-daysAgo * 86
     f.write(".local/bin/claude", "")
     let tools = f.scan().tools
     func names(_ id: String) throws -> Set<String> { Set(try #require(MacPane.all.first { $0.id == id }).candidates(tools).map(\.name)) }
-    #expect(try names("Privacy_Microphone") == ["Claude"])
-    #expect(try names("Privacy_ScreenCapture") == ["Claude", "Ghostty", "Terminal"], "any app can ask")
+    #expect(try names("Privacy_Microphone") == ["Claude", "Claude Code"])
+    #expect(try names("Privacy_ScreenCapture") == ["Claude", "Claude Code", "Ghostty", "Terminal"], "any app can ask")
     #expect(try names("Privacy_Camera").isEmpty)
 }
