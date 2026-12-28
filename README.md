@@ -67,6 +67,10 @@ edit them in the app:
 
 If a `CLAUDE.md` or `GEMINI.md` includes another file with a line such as `@AGENTS.md`, a button on its page opens that file too.
 
+On Claude Code's pages, **Audit with Claude** opens Terminal and runs Claude Code's own `/doctor prompt-audit` on the file. It looks for
+outdated instructions, references to missing files and contradictions. The audit sends the file to Anthropic and uses your Claude plan,
+so the app asks first and never runs it by itself. The app also points out files over 200 lines, which it counts on your Mac.
+
 The vendor's built-in system prompt isn't in these files, so it isn't shown. Cursor, VS Code and the Claude app don't have this yet.
 
 ## Screen, mic and folder permissions
@@ -93,7 +97,7 @@ Usage overrides settings: a tool whose settings look safe is still flagged if it
   **Undo** on the Claude Code page switch the `true` or `false` of those folders in `~/.claude.json` and nothing else. **Save** on an
   instructions page writes the file you edited, unless it changed on disk after you opened it. The only data it saves for itself is its own list of known access, in
   `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
-- No network code.
+- No network code. **Audit with Claude** starts Claude Code in Terminal, and Claude Code goes online.
 - Secrets are reported by name or location. Their values are never stored or shown.
 - Without Full Disk Access it does not open files in Desktop, Documents, Downloads or cloud folders.
 

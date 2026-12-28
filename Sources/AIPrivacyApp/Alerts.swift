@@ -141,6 +141,20 @@ import UserNotifications
         return Instructions.projectFileName(folder, for: tool.id, home: h)
     }
 
+    /// The audit runs where the instructions apply: the project, or the home folder for the ones that cover every project.
+    func auditCommand(_ path: String, _ scope: InstructionScope) -> String? {
+        switch scope {
+        case .global: Audit.command(for: path, in: home.path)
+        case .project(let folder): Audit.command(for: path, in: home.expand(folder))
+        }
+    }
+    /// Opens the command in the app that handles .command files, which is Terminal unless someone changed it.
+    func runInTerminal(_ command: String) throws {
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent("claude-audit-\(UUID().uuidString).command")
+        guard FileManager.default.createFile(atPath: script.path, contents: Data(Audit.script(command).utf8), attributes: [.posixPermissions: 0o700]) else { throw CocoaError(.fileWriteUnknown) }
+        guard NSWorkspace.shared.open(script) else { try? FileManager.default.removeItem(at: script); throw CocoaError(.fileNoSuchFile) }
+    }
+
     func reveal(_ path: String) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: home.expand(path))]) }
     func open(_ path: String) {
         let file = URL(fileURLWithPath: home.expand(path)), ws = NSWorkspace.shared
