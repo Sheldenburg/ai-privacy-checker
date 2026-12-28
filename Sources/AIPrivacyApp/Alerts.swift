@@ -9,7 +9,9 @@ import UserNotifications
 
     @Published var report: Report?
     @Published var scanning = false
-    @Published var selection: String? = "overview" { didSet { if selection != oldValue { instructions = nil } } }
+    @Published var selection: String? = "overview" { didSet { if selection != oldValue { instructions = nil; showsAutoMode = false } } }
+    /// The auto mode page of Claude Code.
+    @Published var showsAutoMode = false
     /// The second page of the selected tool, for its CLAUDE.md or similar.
     @Published var instructions: InstructionScope? { didSet { included = [] } }
     /// Files opened from that page because it includes them, such as AGENTS.md. The last one is showing.
@@ -169,14 +171,65 @@ import UserNotifications
 
     /// Opens a settings file in VS Code, at the line for `folder` or where the folder list starts.
     func showInVSCode(_ path: String, folder: String? = nil) {
+        openInVSCode(path, line: SettingsLine.find(home.expand(path), folder: folder.map(home.expand)))
+    }
+    private func openInVSCode(_ path: String, line: Int?) {
         guard let tool = Self.vsCode else { return }
-        let file = home.expand(path), line = SettingsLine.find(file, folder: folder.map(home.expand)) ?? 1
+        let file = home.expand(path), line = line ?? 1
         let p = Process()
         p.executableURL = tool
         p.arguments = ["--goto", "\(file):\(line)"]
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         do { try p.run(); trustProblem = nil } catch { trustProblem = "Couldn't open VS Code: \(error.localizedDescription)" }
     }
+
+    // MARK: Auto mode
+
+    struct RuleChange { var list: AutoModeRules.List, before: [String]?, after: [String]? }
+    @Published private(set) var autoRules: AutoModeRules?
+    @Published private(set) var builtInRules: AutoModeRules?
+    @Published private(set) var loadingBuiltIn = false
+    @Published private(set) var autoProblem: String?
+    @Published private(set) var ignoredAutoMode: [String] = []
+    /// Newest last.
+    @Published private(set) var ruleChanges: [RuleChange] = []
+
+    func loadAutoRules() {
+        do { autoRules = try AutoModeRules.load(home); autoProblem = nil } catch { autoRules = nil; autoProblem = error.localizedDescription }
+        var h = home; h.fullDisk = report?.canReadMacPermissions ?? false
+        let folders = report?.tools.first { $0.id == "claude-code" }?.folders.filter { $0.exists && $0.basis == Scanner.trusted }.map(\.path) ?? []
+        ignoredAutoMode = AutoModeRules.ignored(in: folders, home: h)
+    }
+    @discardableResult func setRules(_ list: AutoModeRules.List, _ after: [String]?) -> Bool {
+        let before = autoRules?.lists[list]
+        guard before != after else { return true }
+        guard write(list, after, replacing: before) else { return false }
+        ruleChanges.append(.init(list: list, before: before, after: after))
+        return true
+    }
+    func undoRuleChange() {
+        guard let c = ruleChanges.last else { return }
+        // If the rules changed elsewhere, going back would throw that away.
+        if write(c.list, c.before, replacing: c.after) { ruleChanges.removeLast() } else { ruleChanges = [] }
+    }
+    private func write(_ list: AutoModeRules.List, _ new: [String]?, replacing old: [String]?) -> Bool {
+        do {
+            try AutoModeRules.save(list, new, replacing: old, home: home)
+            loadAutoRules(); scan()
+            return true
+        } catch { loadAutoRules(); autoProblem = error.localizedDescription; return false }
+    }
+    func loadBuiltInRules() {
+        guard builtInRules == nil, !loadingBuiltIn else { return }
+        loadingBuiltIn = true
+        let home = home
+        Task {
+            builtInRules = await Task.detached { AutoModeRules.builtIn(home) }.value
+            loadingBuiltIn = false
+        }
+    }
+    func showAutoModeInVSCode() { openInVSCode(AutoModeRules.file, line: SettingsLine.autoMode(home.expand(AutoModeRules.file))) }
+    var hasClaudeSettings: Bool { home.exists(home.expand(AutoModeRules.file)) }
 
     // MARK: Notifications
 

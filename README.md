@@ -73,6 +73,17 @@ so the app asks first and never runs it by itself. The app also points out files
 
 The vendor's built-in system prompt isn't in these files, so it isn't shown. Cursor, VS Code and the Claude app don't have this yet.
 
+## Auto mode rules
+
+In auto mode, Claude Code checks each action and decides whether to run it. **Auto mode rules**, on the Claude Code page, shows the rules
+you've added to that check and lets you add, edit and remove them in plain English. It also points out:
+
+- a list that switches off Claude Code's built-in rules because it doesn't include `"$defaults"`
+- auto mode rules in a project's settings, which Claude Code ignores
+- that these rules do nothing in bypass mode
+
+The rules are saved in `~/.claude/settings.json`. **Show built-in rules** runs `claude auto-mode defaults` on your Mac to list Claude Code's own.
+
 ## Screen, mic and folder permissions
 
 macOS hides these from other apps unless they have Full Disk Access. That is too broad for a privacy checker, so this
@@ -95,7 +106,8 @@ Usage overrides settings: a tool whose settings look safe is still flagged if it
 
 - Scanning is read-only. The app changes a tool's file only when you click a button. **Stop trusting**, **Remove all missing** and
   **Undo** on the Claude Code page switch the `true` or `false` of those folders in `~/.claude.json` and nothing else. **Save** on an
-  instructions page writes the file you edited, unless it changed on disk after you opened it. The only data it saves for itself is its own list of known access, in
+  instructions page writes the file you edited, unless it changed on disk after you opened it. The auto mode page changes only `autoMode` in
+  `~/.claude/settings.json`. The only data it saves for itself is its own list of known access, in
   `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
 - No network code. **Audit with Claude** starts Claude Code in Terminal, and Claude Code goes online.
 - Secrets are reported by name or location. Their values are never stored or shown.

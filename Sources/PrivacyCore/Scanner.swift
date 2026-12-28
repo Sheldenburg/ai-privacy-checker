@@ -46,11 +46,13 @@ public struct Scanner {
     func version(_ app: String?) -> String? {
         app.flatMap { NSDictionary(contentsOfFile: $0 + "/Contents/Info.plist")?["CFBundleShortVersionString"] as? String }
     }
-    func cli(_ name: String) -> String? {
+    func cli(_ name: String) -> String? { clis(name).first }
+    /// Every copy, because people often have an old one left over from another installer.
+    func clis(_ name: String) -> [String] {
         var dirs = ["/usr/local/bin", "/opt/homebrew/bin", home(".local/bin"), home(".bun/bin"), home(".npm-global/bin"), home(".claude/local")]
         let nvm = home(".nvm/versions/node")
         dirs += ((try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? []).sorted().reversed().map { "\(nvm)/\($0)/bin" }
-        return dirs.map { "\($0)/\(name)" }.first(where: home.exists)
+        return dirs.map { "\($0)/\(name)" }.filter(home.exists)
     }
     func running(program: String? = nil, inApp: String? = nil) -> [RunningProcess] {
         procs.filter { p in
@@ -201,6 +203,19 @@ public struct Scanner {
                                   evidence: s.dict("sandbox")?["enabled"] == nil ? .vendorDefault : .setting, source: home.short(file), fix: sandboxed ? nil : "Run /sandbox in Claude Code"))
         if let allow = perms.strs("allow"), !allow.isEmpty {
             t.findings.append(Finding(.approvals, .ok, short: "Allow rules", "\(plural(allow.count, "always-allow rule")) for every project", list(allow), evidence: .setting, source: home.short(file)))
+        }
+
+        if let rules = try? AutoModeRules.load(home) {
+            // Losing the built-in blocks is the serious one. Losing the built-in exceptions only makes auto mode stricter.
+            let names: [(AutoModeRules.List, String)] = [(.hardDeny, "always blocked"), (.softDeny, "blocked unless you ask"), (.environment, "your environment")]
+            let off = names.filter { rules.builtInsOff($0.0) }
+            if !off.isEmpty {
+                t.findings.append(Finding(.approvals, off.contains { $0.0 != .environment } ? .high : .notice, short: "Auto rules off", "Auto mode's built-in rules are switched off for: \(list(off.map(\.1)))",
+                                          "Your own list replaces them because it doesn't include \"$defaults\". This matters when Claude Code runs in auto mode.", evidence: .setting, source: home.short(file),
+                                          fix: "Open Auto mode rules and choose Bring back built-in rules").tracked("auto-mode-defaults", off.map(\.1), "auto mode list without built-in rules"))
+            } else if rules.count > 0 {
+                t.findings.append(Finding(.approvals, .ok, short: "Auto rules", "\(plural(rules.count, "auto mode rule")) of your own", evidence: .setting, source: home.short(file)))
+            }
         }
 
         // Folders
