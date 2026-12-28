@@ -54,24 +54,50 @@ func at(_ daysAgo: Double) -> String { Date.now.addingTimeInterval(-daysAgo * 86
     #expect(!"\(p)".contains("hunter2") && !"\(p)".contains("private prompt"))
 }
 
-@Test func usageOverridesASafeLookingClaudeConfig() throws {
+private func process(_ name: String, _ pid: Int32 = 1, _ args: [String] = [], path: String? = nil) -> RunningProcess {
+    var b = withUnsafeBytes(of: Int32(args.count + 1)) { Array($0) }
+    for s in ["/bin/" + name, "", name] + args { b += Array(s.utf8) + [0] }
+    return RunningProcess(pid: pid, path: path ?? "/bin/" + name, buffer: b)!
+}
+private func claude(_ pid: Int32, _ args: String...) -> RunningProcess { process("claude", pid, args) }
+
+@Test func claudeLogsGiveFoldersAndTheLatestModePerSession() {
     let f = Fixture()
-    f.write(".claude/settings.json", "{}")
     f.write(".claude/projects/p/s.jsonl", """
-    {"type":"user","uuid":"1","timestamp":"\(at(1))","permissionMode":"bypassPermissions"}
-    {"type":"user","uuid":"1","timestamp":"\(at(1))","permissionMode":"bypassPermissions"}
-    {"type":"user","uuid":"2","timestamp":"\(at(1))","permissionMode":"default"}
-    {"type":"user","uuid":"3","timestamp":"\(at(30))","permissionMode":"bypassPermissions"}
+    {"type":"user","sessionId":"s","timestamp":"\(at(1))","permissionMode":"auto"}
+    {"type":"user","sessionId":"s","timestamp":"\(at(2))","permissionMode":"bypassPermissions"}
+    {"type":"user","sessionId":"old","timestamp":"\(at(30))","permissionMode":"bypassPermissions"}
     {"type":"assistant","timestamp":"\(at(1))","cwd":"/w","message":{"content":[{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"/w/.env"}},{"type":"tool_use","id":"b","name":"Write","input":{"file_path":"/w/x.swift"}}]}}
     """)
     let a = Activity.claude(f.home, days: 7)
-    #expect(a.modes == ["bypassPermissions": 1, "default": 1])
+    #expect(a.lastMode.mapValues(\.mode) == ["s": "auto"])
     #expect(a.topFolders.first?.path == "/w" && a.topFolders.first?.reads == 1 && a.topFolders.first?.writes == 1)
     #expect(a.sensitive == ["/w/.env": 1])
+}
+
+@Test func onlyRunningClaudeSessionsCountAsBypassed() throws {
+    let f = Fixture()
     f.write(".local/bin/claude", "")
-    let t = try #require(f.scan().tools.first { $0.id == "claude-code" })
-    #expect(t.top(.approvals)?.level == .high)
-    #expect(t.folders[0].write == .auto)
+    f.write(".claude/projects/p/s.jsonl", #"{"type":"user","sessionId":"s","timestamp":"\#(at(1))","permissionMode":"bypassPermissions"}"#)
+    func session(startedDaysAgo d: Double) {
+        f.write(".claude/sessions/7.json", #"{"sessionId":"s","startedAt":\#(Int(Date.now.addingTimeInterval(-d * 86400).timeIntervalSince1970 * 1000))}"#)
+    }
+    func check(_ procs: RunningProcess..., short: String, _ level: Level, write: Access) throws {
+        let t = try #require(f.scan(procs: procs).tools.first { $0.id == "claude-code" })
+        let a = try #require(t.findings.first { $0.key == "approval-mode" })
+        #expect(a.short == short && a.level == level && t.folders[0].write == write)
+    }
+    // Finished sessions don't count, and neither does bypass being merely available.
+    try check(short: "Asks first", .ok, write: .ask)
+    try check(claude(7, "--permission-mode=auto", "--allow-dangerously-skip-permissions"), short: "auto", .notice, write: .reviewed)
+    // Resumed in auto after bypassed prompts.
+    session(startedDaysAgo: 0.5)
+    try check(claude(7, "--permission-mode=auto"), short: "auto", .notice, write: .reviewed)
+    // Switched to bypass after it started.
+    session(startedDaysAgo: 2)
+    try check(claude(7, "--permission-mode=auto"), short: "Bypassed", .high, write: .auto)
+    // One bypassed session is enough.
+    try check(claude(8, "--permission-mode", "auto"), claude(9, "--dangerously-skip-permissions"), short: "Bypassed", .high, write: .auto)
 }
 
 @Test func quietClaudeSetupIsNotFlagged() throws {
@@ -84,17 +110,70 @@ func at(_ daysAgo: Double) -> String { Date.now.addingTimeInterval(-daysAgo * 86
     #expect(t.findings(in: .telemetry).allSatisfy { $0.level <= .unknown })
 }
 
-@Test func codexFullAccessSeenInLogs() throws {
+@Test func codexFullAccessOnlyCountsInRunningSessions() throws {
     let f = Fixture()
     f.write(".local/bin/codex", "")
     f.write(".codex/config.toml", "[analytics]\nenabled = false\n[mcp_servers.gh]\nurl = \"u\"\n[mcp_servers.gh.http_headers]\nAuthorization = \"Bearer sekret-value\"\n")
     let safe = try #require(f.scan().tools.first { $0.id == "openai" })
     #expect(safe.folders[0].read == .auto && safe.folders[0].write == .ask)
     f.write(".codex/sessions/s.jsonl", #"{"timestamp":"\#(at(1))","type":"turn_context","payload":{"turn_id":"t","cwd":"/w","sandbox_policy":{"type":"danger-full-access"}}}"#)
-    let r = f.scan(), t = try #require(r.tools.first { $0.id == "openai" })
-    #expect(t.top(.approvals)?.level == .high && t.folders[0].write == .auto)
+    // A finished session, or an app server with nothing loaded, says nothing about now.
+    var server = process("codex", 1, ["app-server"])
+    for procs in [[], [server]] {
+        let t = try #require(f.scan(procs: procs).tools.first { $0.id == "openai" })
+        #expect(t.top(.approvals)?.level == .ok && t.folders[0].write == .ask)
+    }
+    server.sessionLogs = [f.home(".codex/sessions/s.jsonl")]
+    let r = f.scan(procs: [server]), t = try #require(r.tools.first { $0.id == "openai" })
+    #expect(t.top(.approvals)?.short == "No sandbox" && t.folders[0].write == .auto)
     #expect(t.findings.contains { $0.title.contains("plain text") && $0.category == .secrets })
     #expect(!String(decoding: try JSONEncoder().encode(r), as: UTF8.self).contains("sekret-value"))
+}
+
+@Test func runningCodexSessionOverridesItsConfigAndItsOwnEarlierTurns() throws {
+    let f = Fixture()
+    f.write(".local/bin/codex", "")
+    f.write(".codex/config.toml", "sandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n")
+    func turn(_ s: String, _ a: String) -> String { #"{"timestamp":"\#(at(20))","type":"turn_context","payload":{"sandbox_policy":{"type":"\#(s)"},"approval_policy":"\#(a)"}}"# }
+    f.write(".codex/sessions/s.jsonl", turn("danger-full-access", "never") + "\n" + turn("workspace-write", "on-request"))
+    func top(_ p: [RunningProcess]) throws -> Finding { try #require(f.scan(procs: p).tools.first { $0.id == "openai" }?.top(.approvals)) }
+    #expect(try top([]).level == .high)
+    var p = process("codex"); p.sessionLogs = [f.home(".codex/sessions/s.jsonl")]
+    #expect(try top([p]).level == .ok)
+    // Before its first turn, a session is judged by how it was started.
+    #expect(try top([process("codex", 1, ["--sandbox", "read-only", "--ask-for-approval", "on-request"])]).level == .ok)
+    #expect(try top([p, process("codex", 2, ["--yolo"])]).level == .high)
+}
+
+@Test func openSessionLogsAreFoundInARealProcess() throws {
+    let f = Fixture()
+    f.write("sessions/rollout-x.jsonl", "")
+    let h = try #require(FileHandle(forReadingAtPath: f.home("sessions/rollout-x.jsonl")))
+    defer { try? h.close() }
+    #expect(RunningProcess.openFiles(getpid()).contains { $0.hasSuffix("/sessions/rollout-x.jsonl") })
+}
+
+@Test func geminiAndCopilotFollowTheirRunningSessions() throws {
+    let f = Fixture()
+    for n in ["gemini", "copilot"] { f.write(".local/bin/" + n, "") }
+    f.write(".ssh/id", "")
+    f.write(".gemini/settings.json", #"{"general":{"defaultApprovalMode":"auto_edit"}}"#)
+    func levels(_ id: String, _ p: [RunningProcess]) throws -> [Level?] {
+        let t = try #require(f.scan(procs: p).tools.first { $0.id == id })
+        return [t.top(.approvals)?.level, t.top(.files)?.level]
+    }
+    #expect(try levels("gemini-cli", []) == [.notice, .ok])
+    #expect(try levels("gemini-cli", [process("gemini", 1, ["--approval-mode=default"])]) == [.ok, .ok])
+    #expect(try levels("gemini-cli", [process("gemini", 1, ["-y"])]) == [.high, .high])
+    #expect(try levels("copilot-cli", [process("copilot")]) == [.ok, .ok])
+    #expect(try levels("copilot-cli", [process("copilot", 1, ["--yolo"])]) == [.high, .high])
+}
+
+@Test func leftoverCrashReporterIsNotARunningApp() throws {
+    let f = Fixture()
+    f.write("Applications/ChatGPT.app/Contents/Info.plist", "")
+    let p = process("browser_crashpad_handler", path: f.home("Applications/ChatGPT.app/Contents/Helpers/browser_crashpad_handler"))
+    #expect(try #require(f.scan(procs: [p]).tools.first { $0.id == "openai" }).running == false)
 }
 
 @Test func leftoverSettingsNeverAlarm() throws {

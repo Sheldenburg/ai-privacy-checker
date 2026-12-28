@@ -85,7 +85,10 @@ lists which of your AI tools to look for.
 | macOS permission | Read from Privacy & Security, only if the app or terminal running the scan already has Full Disk Access |
 | Can't be read | Not visible from this Mac |
 
-Usage overrides settings: a tool whose settings look safe is still flagged if its logs show approvals were off.
+Usage overrides settings. Claude Code, Codex, Gemini CLI and Copilot CLI are judged by the sessions running at the time of the scan,
+and by their settings when none are running, so approvals switched off in a finished session aren't flagged. For Gemini CLI and
+Copilot CLI only the options a session was started with can be seen, not a switch made later. Cursor, VS Code and the Claude app
+are judged by their settings.
 
 ## Privacy
 
