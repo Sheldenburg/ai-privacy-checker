@@ -62,7 +62,8 @@ public struct AccessWatch: Codable, Sendable {
             func fact(_ group: String, _ suffix: String, _ text: String, item: String? = nil, _ level: Level, _ e: Evidence, urgent: Bool) -> Fact {
                 Fact(id: "\(t.id)|\(group)|\(suffix)", toolID: t.id, tool: t.name, group: group, text: text, item: item, level: level, evidence: e, urgent: urgent)
             }
-            var out = [fact("installed", "", "Installed on this Mac", .notice, .setting, urgent: true)]
+            // Terminal comes with every Mac, so finding it is never news.
+            var out = t.id == "host-com.apple.Terminal" ? [] : [fact("installed", "", "Installed on this Mac", .notice, .setting, urgent: true)]
             for f in t.findings where f.level >= .notice && f.category != .history && f.key != "inherited" {
                 let title = f.evidence == .macOS ? "Now allowed in macOS: " + f.key.replacingOccurrences(of: "mac:", with: "") : f.title
                 // A high finding also counts as notice, so dropping from high to notice is never news.

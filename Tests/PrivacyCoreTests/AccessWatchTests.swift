@@ -100,3 +100,9 @@ private let screen = Finding(.system, .high, short: "", "X: Record the screen", 
     let c = w.update(with: f.scan())
     #expect(c.map(\.text) == ["New risky command that runs without asking: rm"] && c[0].urgent)
 }
+
+@Test func appleTerminalIsNeverReportedAsNewlyInstalled() {
+    var w = AccessWatch()
+    _ = w.update(with: report([], id: "y"))
+    #expect(w.update(with: report([], id: "host-com.apple.Terminal")).isEmpty)
+}

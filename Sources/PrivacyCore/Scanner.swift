@@ -490,8 +490,6 @@ public struct Scanner {
             let bundle = name == "Terminal" ? "/System/Applications/Utilities/Terminal.app" : app(name)
             guard let bundle, home.exists(bundle) else { return nil }
             let live = running(inApp: bundle)
-            // Terminal ships with every Mac, so it is only worth showing once it holds a grant.
-            if name == "Terminal", live.isEmpty, !mac.grants.contains(where: { $0.client == client && $0.allowed }) { return nil }
             var t = Tool(id: "host-" + client, name: name, vendor: vendor, symbol: "apple.terminal", appPath: bundle, version: version(bundle), presence: .installed, running: !live.isEmpty)
             t.findings = mac.findings(clients: [client], app: name, bundlePath: bundle)
             t.findings.append(environment(live, tool: name))
