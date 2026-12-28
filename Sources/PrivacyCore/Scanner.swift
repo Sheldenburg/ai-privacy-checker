@@ -472,7 +472,7 @@ public struct Scanner {
         let found = launchers.filter { $0.presence == .installed }
         guard mac.readable else {
             return Finding(.system, .unknown, short: "Via launcher", "Uses the macOS permissions of the app that starts it",
-                           "Possible launchers here: \(list(found.map(\.name))). Their grants are hidden until AI Privacy Checker has Full Disk Access.", evidence: .unreadable).tracked("inherited")
+                           "Possible launchers here: \(list(found.map(\.name))). Check what you allowed them in System Settings > Privacy & Security.", evidence: .unreadable).tracked("inherited")
         }
         let with = found.compactMap { t -> (String, Level)? in
             let g = t.findings(in: .system).filter { $0.level >= .notice }

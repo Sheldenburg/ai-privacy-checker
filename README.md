@@ -35,7 +35,7 @@ folder names and connected services, and anything you print becomes part of your
 Optional. After a scan the app stays in the menu bar (eye icon) until you quit it. While it's open, it checks every
 10 minutes and compares the result with what each tool could already reach. The first check
 is the starting point. After that, the menu bar icon changes when a tool gains access, and you can turn on
-notifications for the important ones: new connectors, plugins, macOS permissions, exposed secrets, risky
+notifications for the important ones: new connectors, plugins, exposed secrets, risky
 pre-approved commands, approvals being switched off, and new AI tools. New trusted folders are only listed in the app.
 
 ## Share it as a download
@@ -49,6 +49,12 @@ Only needed for people who won't clone the repository. Their Macs need a build s
 The result is a disk image in `dist/` for Apple silicon and Intel Macs. Keep the same `BUNDLE_ID` for every
 release: macOS treats a new one as a different app and drops its permissions.
 
+## Screen, mic and folder permissions
+
+macOS hides these from other apps unless they have Full Disk Access. That is too broad for a privacy checker, so this
+app never asks for it. Its **Mac permissions** page opens the right page in System Settings for each permission and
+lists which of your AI tools to look for.
+
 ## Where each statement comes from
 
 | Label | Meaning |
@@ -56,7 +62,7 @@ release: macOS treats a new one as a different app and drops its permissions.
 | Seen in use | Found in a running process, on disk, or in the last 7 days of session logs |
 | Settings file | Read from the tool's own settings |
 | Vendor default | Not set on this Mac, so the vendor's documented default applies |
-| macOS permission | Read from Privacy & Security, which needs Full Disk Access |
+| macOS permission | Read from Privacy & Security, only if the app or terminal running the scan already has Full Disk Access |
 | Can't be read | Not visible from this Mac |
 
 Usage overrides settings: a tool whose settings look safe is still flagged if its logs show approvals were off.
@@ -75,8 +81,6 @@ Usage overrides settings: a tool whose settings look safe is still flagged if it
 - Only user-level settings are read. Project and company-managed settings are not.
 - File activity covers Claude Code's file tools, not files touched by shell commands.
 - Vendor defaults were checked against vendor docs in December 2026 and can change.
-- `./scan` signs the app ad hoc, so macOS needs Full Disk Access again after an update. With an Apple Development
-  certificate, build with `./scripts/build-app.sh` to keep it.
 - Run the tests with `swift test`.
 
 ## License

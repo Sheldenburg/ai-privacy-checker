@@ -40,4 +40,4 @@ for t in report.tools where wanted == nil || t.id == wanted {
         for f in t.folders { print("  read: \(f.read.label), write: \(f.write.label)  \(f.path)\(f.exists ? "" : " (gone)")") }
     }
 }
-if !report.canReadMacPermissions { print("\nmacOS permissions are hidden: this terminal has no Full Disk Access.") }
+if !report.canReadMacPermissions { print("\nCheck screen, mic and folder permissions in System Settings > Privacy & Security, or run ./scan and open Mac permissions.") }
