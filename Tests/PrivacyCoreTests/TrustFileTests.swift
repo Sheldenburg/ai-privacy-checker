@@ -53,3 +53,26 @@ private let sample = #"""
     try TrustFile(f.home).set(f.home.expand("~/w/a"), trusted: false)
     #expect(try trusted().isEmpty)
 }
+
+@Test func settingsLinePointsAtTheFolder() {
+    let j = [UInt8](sample.utf8)
+    #expect(SettingsLine.json(j, nil) == 3)
+    #expect(SettingsLine.json(j, "/w/a") == 4 && SettingsLine.json(j, "/w/café \"q\"") == 5 && SettingsLine.json(j, "/w/none") == 6)
+    #expect(SettingsLine.json(j, "/w/missing") == 3, "falls back to the start of the list")
+    let t = "model = \"x\"\n\n[projects.\"/w/ab\"]\ntrust_level = \"trusted\"\n[projects.\"/w/a\"]\ntrust_level = \"trusted\"\n"
+    #expect(SettingsLine.toml(t, nil) == 3 && SettingsLine.toml(t, "/w/a") == 5)
+    #expect(SettingsLine.toml("model = 1", nil) == nil)
+}
+
+@Test func severalFoldersChangeTogetherOrNotAtAll() throws {
+    let f = Fixture(), t = TrustFile(f.home), file = f.home(".claude.json")
+    f.write(".claude.json", sample)
+    let both = ["/w/a", "/w/café \"q\""]
+    #expect(throws: TrustFile.Problem.notListed) { try t.set(both + ["/w/missing"], trusted: false) }
+    #expect(try String(contentsOfFile: file, encoding: .utf8) == sample)
+    try t.set(both, trusted: false)
+    #expect(try String(contentsOfFile: file, encoding: .utf8).components(separatedBy: "\"hasTrustDialogAccepted\": false").count == 2)
+    #expect(try String(contentsOfFile: file, encoding: .utf8).contains(#""keep-me", "hasTrustDialogAccepted": true"#))
+    try t.set(both, trusted: true)
+    #expect(try String(contentsOfFile: file, encoding: .utf8) == sample)
+}
