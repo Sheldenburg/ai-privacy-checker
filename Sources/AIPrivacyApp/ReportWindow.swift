@@ -71,6 +71,7 @@ struct ReportWindow: View {
 struct Overview: View {
     let report: Report
     let select: (String) -> Void
+    @State private var hovered: String?
     private let columns: [PrivacyCore.Category] = [.files, .approvals, .telemetry, .system, .secrets, .connections]
 
     var body: some View {
@@ -81,22 +82,28 @@ struct Overview: View {
                     .foregroundStyle(.secondary)
             }
             if !report.canReadMacPermissions { PermissionsBanner { select("permissions") } }
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 0) {
+            // No gaps between cells, so a click anywhere along the row counts.
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
-                    Text("Tool")
+                    Text("Tool").padding(.leading, 8)
                     ForEach(columns, id: \.self) { Text($0.short) }
+                    Text("")
                 }
                 .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 8)
                 ForEach(report.installed) { t in
                     Divider()
                     GridRow {
-                        Button { select(t.id) } label: {
-                            HStack(spacing: 8) { ToolIcon(tool: t, size: 20); Text(t.name).fontWeight(.medium).multilineTextAlignment(.leading) }
+                        RowCell(id: t.id, hovered: $hovered, select: select) {
+                            HStack(spacing: 8) { ToolIcon(tool: t, size: 20); Text(t.name).fontWeight(.medium).multilineTextAlignment(.leading) }.padding(.leading, 8)
                         }
-                        .buttonStyle(.plain)
-                        ForEach(columns, id: \.self) { Cell(finding: t.top($0)) }
+                        ForEach(columns, id: \.self) { c in
+                            RowCell(id: t.id, hovered: $hovered, select: select) { Cell(finding: t.top(c)) }
+                        }
+                        RowCell(id: t.id, hovered: $hovered, select: select, fills: false) {
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }
+                        .accessibilityHidden(true)
                     }
-                    .padding(.vertical, 10)
                 }
             }
             HStack(spacing: 16) {
@@ -108,6 +115,29 @@ struct Overview: View {
         }
         .padding(24)
         .frame(maxWidth: 1100, alignment: .leading)
+    }
+}
+
+/// One cell of a clickable table row. It fills its space, so the cells join up into a single target and highlight.
+struct RowCell<Content: View>: View {
+    let id: String
+    @Binding var hovered: String?
+    let select: (String) -> Void
+    var fills = true
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Button { select(id) } label: {
+            content
+                .padding(.vertical, 10).padding(.trailing, fills ? 14 : 8)
+                .frame(maxWidth: fills ? .infinity : nil, maxHeight: .infinity, alignment: .leading)
+                .background(hovered == id ? Color.primary.opacity(0.06) : .clear)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hovered = id } else if hovered == id { hovered = nil }
+        }
     }
 }
 
