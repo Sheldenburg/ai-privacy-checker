@@ -185,8 +185,13 @@ import UserNotifications
 
     // MARK: Auto mode
 
-    struct RuleChange { var list: AutoModeRules.List, before: [String]?, after: [String]? }
+    /// No list means the deny rules.
+    struct RuleChange { var list: AutoModeRules.List?, before: [String]?, after: [String]? }
     @Published private(set) var autoRules: AutoModeRules?
+    /// Nil when the file can't be read. Empty when it has none.
+    @Published private(set) var denyRules: [String]?
+    /// The list as the file has it, which may be missing.
+    private var denyOnDisk: [String]?
     @Published private(set) var builtInRules: AutoModeRules?
     @Published private(set) var loadingBuiltIn = false
     @Published private(set) var autoProblem: String?
@@ -196,12 +201,16 @@ import UserNotifications
 
     func loadAutoRules() {
         do { autoRules = try AutoModeRules.load(home); autoProblem = nil } catch { autoRules = nil; autoProblem = error.localizedDescription }
+        do { denyOnDisk = try DenyRules.load(home); denyRules = denyOnDisk ?? [] } catch { denyRules = nil; autoProblem = error.localizedDescription }
         var h = home; h.fullDisk = report?.canReadMacPermissions ?? false
         let folders = report?.tools.first { $0.id == "claude-code" }?.folders.filter { $0.exists && $0.basis == Scanner.trusted }.map(\.path) ?? []
         ignoredAutoMode = AutoModeRules.ignored(in: folders, home: h)
     }
     @discardableResult func setRules(_ list: AutoModeRules.List, _ after: [String]?) -> Bool {
-        let before = autoRules?.lists[list]
+        change(list, from: autoRules?.lists[list], to: after)
+    }
+    @discardableResult func setDenyRules(_ after: [String]) -> Bool { change(nil, from: denyOnDisk, to: after.isEmpty ? nil : after) }
+    private func change(_ list: AutoModeRules.List?, from before: [String]?, to after: [String]?) -> Bool {
         guard before != after else { return true }
         guard write(list, after, replacing: before) else { return false }
         ruleChanges.append(.init(list: list, before: before, after: after))
@@ -212,9 +221,9 @@ import UserNotifications
         // If the rules changed elsewhere, going back would throw that away.
         if write(c.list, c.before, replacing: c.after) { ruleChanges.removeLast() } else { ruleChanges = [] }
     }
-    private func write(_ list: AutoModeRules.List, _ new: [String]?, replacing old: [String]?) -> Bool {
+    private func write(_ list: AutoModeRules.List?, _ new: [String]?, replacing old: [String]?) -> Bool {
         do {
-            try AutoModeRules.save(list, new, replacing: old, home: home)
+            if let list { try AutoModeRules.save(list, new, replacing: old, home: home) } else { try DenyRules.save(new, replacing: old, home: home) }
             loadAutoRules(); scan()
             return true
         } catch { loadAutoRules(); autoProblem = error.localizedDescription; return false }
