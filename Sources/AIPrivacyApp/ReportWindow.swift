@@ -103,7 +103,7 @@ struct Overview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(report.headline).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(report.headline).zoomFont(.title2, .semibold).fixedSize(horizontal: false, vertical: true)
                 Text("Based on settings, running apps and the last \(report.logDays) days of session logs. Scanned \(report.scannedAt.formatted(date: .omitted, time: .shortened)).")
                     .foregroundStyle(.secondary)
             }
@@ -115,7 +115,7 @@ struct Overview: View {
                     ForEach(columns, id: \.self) { Text($0.short) }
                     Text("")
                 }
-                .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 8)
+                .zoomFont(.caption, .medium).foregroundStyle(.secondary).padding(.bottom, 8)
                 ForEach(report.installed) { t in
                     Divider()
                     GridRow {
@@ -127,7 +127,7 @@ struct Overview: View {
                                 .help(t.status(c).map { $0.detail.isEmpty ? $0.title : "\($0.title)\n\n\($0.detail)" } ?? "Doesn't apply to this app")
                         }
                         RowCell(id: t.id, hovered: $hovered, select: select, fills: false) {
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").zoomFont(.caption).foregroundStyle(.tertiary)
                         }
                         .accessibilityHidden(true)
                     }
@@ -140,12 +140,12 @@ struct Overview: View {
                 Spacer()
                 Text("Point at a status to see what it means.")
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .zoomFont(.caption).foregroundStyle(.secondary)
             Text("Telemetry covers usage data only. Whether your chats train AI models is usually set in your online account. Open a tool to see where to check.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .zoomFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(24)
-        .frame(maxWidth: 1100, alignment: .leading)
+        .zoomFrame(maxWidth: 1100)
     }
 }
 
@@ -177,8 +177,8 @@ struct Cell: View {
     var body: some View {
         if let f = finding {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Image(systemName: f.level.symbol).foregroundStyle(f.level.color).font(.caption)
-                Text(f.short).font(.callout).foregroundStyle(f.level == .high ? .primary : .secondary)
+                Image(systemName: f.level.symbol).foregroundStyle(f.level.color).zoomFont(.caption)
+                Text(f.short).zoomFont(.callout).foregroundStyle(f.level == .high ? .primary : .secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
@@ -193,7 +193,7 @@ struct PermissionsBanner: View {
     let open: () -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "hand.raised").font(.title3).foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "hand.raised").zoomFont(.title3).foregroundStyle(.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Check screen, mic and folder permissions yourself").fontWeight(.medium)
                 Text("Only System Settings shows what you allowed. We'll take you to each page and tell you which AI tools to look for.")
@@ -215,7 +215,7 @@ struct MacPermissionsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Mac permissions").font(.title2.weight(.semibold))
+                Text("Mac permissions").zoomFont(.title2, .semibold)
                 Text("Open each page and look for the tools listed. If one is switched on and you don't need it, switch it off there.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -226,10 +226,10 @@ struct MacPermissionsPage: View {
                 }
             }
             Text("Command-line tools often use the permissions of the app you start them from, so check your terminal too. They can also have their own entry, usually in lower case with a plain icon, such as “claude” or “codex”. A tool listed here could ask for the permission. It doesn't mean you allowed it.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .zoomFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(24)
-        .frame(maxWidth: 860, alignment: .leading)
+        .zoomFrame(maxWidth: 860)
     }
 }
 
@@ -238,13 +238,13 @@ struct PaneRow: View {
     let apps: [Tool]
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: pane.symbol).font(.title3).foregroundStyle(.secondary).frame(width: 26).accessibilityHidden(true)
+            Image(systemName: pane.symbol).zoomFont(.title3).foregroundStyle(.secondary).zoomFrame(width: 26).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(pane.title).fontWeight(.medium)
-                Text(pane.meaning).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(pane.meaning).zoomFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .top, spacing: 6) {
                     HStack(spacing: 3) { ForEach(apps) { ToolIcon(tool: $0, size: 18) } }
-                    Text("Look for \(apps.map { $0.id == "claude-code" ? "Claude Code (listed as “claude”)" : $0.name }.formatted(.list(type: .or)))").font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text("Look for \(apps.map { $0.id == "claude-code" ? "Claude Code (listed as “claude”)" : $0.name }.formatted(.list(type: .or)))").zoomFont(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 3)
             }
@@ -268,7 +268,7 @@ struct ToolDetail: View {
             HStack(spacing: 14) {
                 ToolIcon(tool: tool, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tool.name).font(.title2.weight(.semibold))
+                    Text(tool.name).zoomFont(.title2, .semibold)
                     Text([tool.vendor, tool.version.map { "Version \($0)" }, tool.presence == .leftover ? "Not installed, settings left behind" : tool.running ? "Running now" : "Not running"]
                         .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
                 }
@@ -282,17 +282,17 @@ struct ToolDetail: View {
                 let items = tool.findings(in: c)
                 if !items.isEmpty || (c == .files && !tool.folders.isEmpty) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(c.title).font(.headline)
+                        Text(c.title).zoomFont(.headline)
                         ForEach(items) { FindingRow(finding: $0) }
                         if c == .system && items.contains(where: { $0.evidence == .unreadable }) {
-                            Button("Check permissions", action: checkPermissions).padding(.leading, 28)
+                            Button("Check permissions", action: checkPermissions).zoomIndent(28)
                         }
                         if c == .approvals && tool.id == "claude-code" {
-                            Button("Auto mode rules") { store.settingsPage = .autoMode }.padding(.leading, 28)
+                            Button("Auto mode rules") { store.settingsPage = .autoMode }.zoomIndent(28)
                                 .help("See and change what auto mode blocks and allows")
                         }
                         if c == .sandbox && tool.id == "claude-code" {
-                            Button("Sandbox settings") { store.settingsPage = .sandbox }.padding(.leading, 28)
+                            Button("Sandbox settings") { store.settingsPage = .sandbox }.zoomIndent(28)
                                 .help("Turn the sandbox on or off and choose what commands can reach")
                         }
                         if c == .files { Folders(tool: tool, days: days) }
@@ -301,7 +301,7 @@ struct ToolDetail: View {
             }
         }
         .padding(24)
-        .frame(maxWidth: 860, alignment: .leading)
+        .zoomFrame(maxWidth: 860)
         .textSelection(.enabled)
     }
 }
@@ -312,26 +312,26 @@ struct FindingRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: finding.level.symbol).foregroundStyle(finding.level.color).frame(width: 18).accessibilityLabel(finding.level.label)
+            Image(systemName: finding.level.symbol).foregroundStyle(finding.level.color).zoomFrame(width: 18).accessibilityLabel(finding.level.label)
             VStack(alignment: .leading, spacing: 3) {
                 Text(finding.title)
-                if !finding.detail.isEmpty { Text(finding.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if !finding.detail.isEmpty { Text(finding.detail).zoomFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if finding.link == nil, let fix = finding.fix {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("What to do: \(fix)").font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Text("What to do: \(fix)").zoomFont(.callout).fixedSize(horizontal: false, vertical: true)
                         Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
                             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(fix, forType: .string); copied = true
                         }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).font(.caption).help("Copy these steps")
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).zoomFont(.caption).help("Copy these steps")
                     }
                 }
             }
             Spacer(minLength: 16)
             if let link = finding.link {
                 Button("Check your setting", systemImage: "arrow.up.right.square") { NSWorkspace.shared.open(link) }
-                    .controlSize(.small).fixedSize().help(link.absoluteString)
+                    .zoomControls(small: true).fixedSize().help(link.absoluteString)
             } else if finding.evidence != .online {
-                Text(finding.evidence.label).font(.caption).foregroundStyle(.secondary).help(finding.source ?? finding.evidence.label)
+                Text(finding.evidence.label).zoomFont(.caption).foregroundStyle(.secondary).help(finding.source ?? finding.evidence.label)
             }
         }
     }
@@ -351,17 +351,17 @@ struct Folders: View {
         let live = tool.folders.filter(\.exists), gone = tool.folders.filter { !$0.exists }
         VStack(alignment: .leading, spacing: 10) {
             if let f = tool.folderFile { FolderFile(path: f, editable: editable) }
-            if editable { TrustStatus(tool: tool) } else if let p = store.trustProblem { Text(p).font(.callout).foregroundStyle(.red) }
+            if editable { TrustStatus(tool: tool) } else if let p = store.trustProblem { Text(p).zoomFont(.callout).foregroundStyle(.red) }
             if !live.isEmpty {
                 table(showAll ? live : Array(live.prefix(8)))
                 if live.count > 8 { Button(showAll ? "Show fewer" : "Show \(live.count - 8) more") { showAll.toggle() }.buttonStyle(.link) }
             }
             if !gone.isEmpty {
-                Text("\(gone.count) more trusted folder\(gone.count == 1 ? " no longer exists" : "s no longer exist"). A new folder at the same path would be trusted straight away.").font(.callout).foregroundStyle(.secondary)
+                Text("\(gone.count) more trusted folder\(gone.count == 1 ? " no longer exists" : "s no longer exist"). A new folder at the same path would be trusted straight away.").zoomFont(.callout).foregroundStyle(.secondary)
                 if editable {
                     HStack(spacing: 14) {
                         Button(showGone ? "Hide missing folders" : "Show missing folders") { showGone.toggle() }.buttonStyle(.link)
-                        Button("Remove all missing…") { showGone = true; confirming = true }.controlSize(.small)
+                        Button("Remove all missing…") { showGone = true; confirming = true }.zoomControls(small: true)
                             .confirmationDialog("Remove \(gone.count) missing folder\(gone.count == 1 ? "" : "s") from the trusted list?", isPresented: $confirming) {
                                 Button("Remove all missing") { store.removeMissing(gone.map(\.path)) }
                             } message: {
@@ -372,10 +372,10 @@ struct Folders: View {
                     if showGone { table(gone) }
                 }
             }
-            if let n = tool.folderNote { Text(n).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let n = tool.folderNote { Text(n).zoomFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if !tool.recentUse.isEmpty {
                 let counts = tool.id == "claude-code"
-                Text(counts ? "Files it opened in the last \(days) days" : "Folders it worked in during the last \(days) days").font(.subheadline.weight(.medium)).padding(.top, 6)
+                Text(counts ? "Files it opened in the last \(days) days" : "Folders it worked in during the last \(days) days").zoomFont(.subheadline, .medium).padding(.top, 6)
                 Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 5) {
                     ForEach(tool.recentUse) { u in
                         GridRow {
@@ -385,11 +385,11 @@ struct Folders: View {
                         }
                     }
                 }
-                .font(.callout)
-                if counts { Text("Counts its file tools only. Files touched by shell commands aren't included.").font(.caption).foregroundStyle(.secondary) }
+                .zoomFont(.callout)
+                if counts { Text("Counts its file tools only. Files touched by shell commands aren't included.").zoomFont(.caption).foregroundStyle(.secondary) }
             }
         }
-        .padding(.leading, 28)
+        .zoomIndent(28)
     }
 
     private var hasActions: Bool { editable || (tool.folderFile != nil && Store.vsCode != nil) || Instructions.fileName(for: tool.id) != nil }
@@ -398,7 +398,7 @@ struct Folders: View {
         HStack(spacing: 8) {
             if f.exists, let name = store.projectFileName(f.path, tool) {
                 Button(name.lowercased()) { store.openInstructions(.project(f.path), tool) }
-                    .controlSize(.small)
+                    .zoomControls(small: true)
                     .help("Read and edit this project's instructions")
                     .accessibilityLabel("Check \(name) in \(f.path)")
             }
@@ -410,7 +410,7 @@ struct Folders: View {
             }
             if editable {
                 Button("Stop trusting") { store.stopTrusting([f.path]) }
-                    .controlSize(.small).disabled(store.untrusted.joined().contains(f.path))
+                    .zoomControls(small: true).disabled(store.untrusted.joined().contains(f.path))
                     .help("Only changes Claude Code's setting. The folder isn't deleted.")
                     .accessibilityLabel("Stop trusting \(f.path)")
             }
@@ -425,7 +425,7 @@ struct Folders: View {
                 Text("Folder"); Text("Read"); Text("Write"); Text("Why")
                 if hasActions { Text("") }
             }
-            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            .zoomFont(.caption, .medium).foregroundStyle(.secondary)
             Divider()
             ForEach(rows) { f in
                 GridRow {
@@ -438,7 +438,7 @@ struct Folders: View {
                 }
             }
         }
-        .font(.callout)
+        .zoomFont(.callout)
     }
 
     private func access(_ a: Access) -> some View {
@@ -455,7 +455,7 @@ struct FolderFile: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Trusted folders are saved in \(Text(path).font(.callout.monospaced()))")
+                Text("Trusted folders are saved in \(Text(path).monospaced())")
                 Text("It's a hidden file. If you can't see it in Finder, press ⌘⇧. to show hidden files. It can contain account details and keys, so don't share it.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -471,7 +471,7 @@ struct FolderFile: View {
             }
             .fixedSize()
         }
-        .font(.callout)
+        .zoomFont(.callout)
         .padding(12)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
@@ -495,7 +495,7 @@ struct TrustStatus: View {
                 }
             }
         }
-        .font(.callout)
+        .zoomFont(.callout)
     }
 
     private var note: String {

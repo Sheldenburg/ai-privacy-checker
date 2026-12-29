@@ -89,7 +89,7 @@ struct SandboxPage: View {
             HStack(spacing: 14) {
                 ToolIcon(tool: tool, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Sandbox settings").font(.title.weight(.semibold))
+                    Text("Sandbox settings").zoomFont(.title, .semibold)
                     Text("The sandbox limits what Claude Code's shell commands can reach. It doesn't cover Claude's own file tools, hooks or MCP servers.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -112,20 +112,20 @@ struct SandboxPage: View {
                 }
                 fileBox
             }
-            .font(.callout)
+            .zoomFont(.callout)
             if let s = store.sandbox {
                 ForEach(Self.sections, id: \.title) { section in
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(section.title).font(.title2.weight(.semibold))
-                            if let n = section.note { Text(n).font(.callout).foregroundStyle(.secondary) }
+                            Text(section.title).zoomFont(.title2, .semibold)
+                            if let n = section.note { Text(n).zoomFont(.callout).foregroundStyle(.secondary) }
                         }
                         ForEach(section.keys, id: \.self) { k in
                             Divider()
                             if s.unreadable.contains(k) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(k.title).fontWeight(.medium)
-                                    Text("Set in a way this page can't edit. Open the file to change it.").font(.callout).foregroundStyle(.secondary)
+                                    Text("Set in a way this page can't edit. Open the file to change it.").zoomFont(.callout).foregroundStyle(.secondary)
                                 }
                             } else if k.entry != nil {
                                 SandboxList(key: k, saved: s.list(k))
@@ -138,7 +138,7 @@ struct SandboxPage: View {
             }
         }
         .padding(24)
-        .frame(maxWidth: 860, alignment: .leading)
+        .zoomFrame(maxWidth: 860)
         .frame(maxWidth: .infinity)
         .onAppear { store.loadSandbox() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.loadSandbox() }
@@ -153,7 +153,7 @@ struct SandboxPage: View {
 
     private var fileBox: some View {
         HStack(spacing: 12) {
-            Text("Saved in \(Text(ClaudeSettings.file).font(.callout.monospaced())) for every project")
+            Text("Saved in \(Text(ClaudeSettings.file).monospaced()) for every project")
             Spacer(minLength: 12)
             if store.hasClaudeSettings {
                 HStack(spacing: 12) {
@@ -173,7 +173,7 @@ struct SandboxLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(key.title).fontWeight(.medium)
-            Text(key.meaning).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(key.meaning).zoomFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .help("sandbox.\(key.rawValue)")
     }
@@ -223,7 +223,7 @@ struct SandboxList: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         TextField(key.title, text: $row.text, prompt: Text("For example: \(key.example)")).labelsHidden()
-                            .textFieldStyle(.roundedBorder).font(.callout.monospaced()).autocorrectionDisabled()
+                            .textFieldStyle(.roundedBorder).zoomFont(.callout).monospaced().autocorrectionDisabled()
                             .focused($focus, equals: row.id).onSubmit { save(row) }
                         if edited {
                             Button("Save") { save(row) }.disabled(row.cleaned.isEmpty || wrong != nil)
@@ -233,9 +233,9 @@ struct SandboxList: View {
                                 .help("Remove \(row.text)").accessibilityLabel("Remove \(row.text)")
                         }
                     }
-                    if edited, let wrong { Text(wrong).font(.callout).foregroundStyle(.red) }
+                    if edited, let wrong { Text(wrong).zoomFont(.callout).foregroundStyle(.red) }
                 }
-                .controlSize(.small)
+                .zoomControls(small: true)
             }
             Button("Add", systemImage: "plus") {
                 // Goes back to an empty field that's already there.
@@ -244,7 +244,7 @@ struct SandboxList: View {
                 rows.append(new)
                 Task { focus = new.id }
             }
-            .controlSize(.small).accessibilityLabel("Add to \(key.title)")
+            .zoomControls(small: true).accessibilityLabel("Add to \(key.title)")
         }
         // The file changed some other way, such as Undo. Fields that aren't saved yet stay.
         .onChange(of: saved) {
