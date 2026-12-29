@@ -90,6 +90,15 @@ written, so the same command written another way can get through. Deny rules in 
 
 The rules are saved in `~/.claude/settings.json`. **Show built-in rules** runs `claude auto-mode defaults` on your Mac to list Claude Code's own.
 
+## Sandbox settings
+
+Claude Code can run its shell commands in a sandbox that limits which files they change and which websites they reach. It's off by default.
+**Sandbox settings**, on the Claude Code page, turns it on for every project and lets you change its limits: switches for the on/off
+settings, and fields you can add and remove for folders, websites, commands and environment variables. It also points out trusted
+projects whose own settings turn the sandbox on or off, and settings in the file that the page doesn't cover.
+
+The settings are saved in `~/.claude/settings.json`. The `/sandbox` command in Claude Code saves to one project instead.
+
 ## Screen, mic and folder permissions
 
 macOS hides these from other apps unless they have Full Disk Access. That is too broad for a privacy checker, so this
@@ -116,7 +125,7 @@ are judged by their settings.
 - Scanning is read-only. The app changes a tool's file only when you click a button. **Stop trusting**, **Remove all missing** and
   **Undo** on the Claude Code page switch the `true` or `false` of those folders in `~/.claude.json` and nothing else. **Save** on an
   instructions page writes the file you edited, unless it changed on disk after you opened it. The auto mode page changes only `autoMode` and `permissions.deny` in
-  `~/.claude/settings.json`. The only data it saves for itself is its own list of known access, in
+  `~/.claude/settings.json`, and the sandbox page only `sandbox`. The only data it saves for itself is its own list of known access, in
   `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
 - No network code. **Audit with Claude** starts Claude Code in Terminal, and Claude Code goes online.
 - Secrets are reported by name or location. Their values are never stored or shown.

@@ -235,11 +235,13 @@ public struct Scanner {
                                       source: "claude_desktop_config.json", fix: "Turn it off in the desktop app's Claude Code settings"))
         }
         let sandboxed = s.dict("sandbox")?.bool("enabled") == true
-        t.findings.append(Finding(.sandbox, sandboxed ? .ok : .notice, short: sandboxed ? "On" : "Off",
-                                  sandboxed ? "Shell sandbox is on" : "Shell sandbox is off",
-                                  sandboxed ? "Commands can write only to the project and a temp folder, but can still read most files."
+        let filesOpen = sandboxed && s.dict("sandbox")?.dict("filesystem")?.bool("disabled") == true
+        t.findings.append(Finding(.sandbox, sandboxed && !filesOpen ? .ok : .notice, short: filesOpen ? "On, without file limits" : sandboxed ? "On" : "Off",
+                                  filesOpen ? "Shell sandbox is on, but doesn't limit files" : sandboxed ? "Shell sandbox is on" : "Shell sandbox is off",
+                                  filesOpen ? "Commands it runs can change any file you can edit. Only their internet access is limited."
+                                            : sandboxed ? "Commands can write only to the project and a temp folder, but can still read most files."
                                             : "Commands it runs can change any file you can edit and reach any website.",
-                                  evidence: s.dict("sandbox")?["enabled"] == nil ? .vendorDefault : .setting, source: home.short(file), fix: sandboxed ? nil : "Run /sandbox in Claude Code"))
+                                  evidence: s.dict("sandbox")?["enabled"] == nil ? .vendorDefault : .setting, source: home.short(file), fix: filesOpen ? "Open Sandbox settings and turn off “Remove all file limits”" : sandboxed ? nil : "Open Sandbox settings and turn on “Use the sandbox”"))
         if let allow = perms.strs("allow"), !allow.isEmpty {
             t.findings.append(Finding(.approvals, .ok, short: "Allow rules", "\(plural(allow.count, "always-allow rule")) for every project", list(allow), evidence: .setting, source: home.short(file)))
         }
