@@ -40,9 +40,9 @@ struct DenyRuleList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Deny rules").font(.headline)
+                Text("Deny rules").zoomFont(.headline)
                 Text("Commands, files and sites that are always blocked, in every mode. Auto mode never sees them, and asking Claude doesn't get past them.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .zoomFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(rules.enumerated()), id: \.offset) { _, rule in
                 Divider()
@@ -50,12 +50,12 @@ struct DenyRuleList: View {
                     editor(save: "Save") { new in store.setDenyRules(rules.map { $0 == rule ? new : $0 }) }
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(rule).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Text(rule).zoomFont(.callout).monospaced().textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 12)
                         Button("Edit") { adding = false; kind = .other; text = rule; editing = rule }.accessibilityLabel("Edit deny rule: \(rule)")
                         Button("Remove") { store.setDenyRules(rules.filter { $0 != rule }) }.accessibilityLabel("Remove deny rule: \(rule)")
                     }
-                    .controlSize(.small)
+                    .zoomControls(small: true)
                 }
             }
             if adding {
@@ -64,7 +64,7 @@ struct DenyRuleList: View {
                     .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("What to block")
                 editor(save: "Add") { store.setDenyRules(rules + [$0]) }
             } else {
-                Button("Add deny rule") { editing = nil; kind = .command; text = ""; adding = true }.controlSize(.small)
+                Button("Add deny rule") { editing = nil; kind = .command; text = ""; adding = true }.zoomControls(small: true)
             }
         }
     }
@@ -74,19 +74,19 @@ struct DenyRuleList: View {
         let empty = text.allSatisfy(\.isWhitespace)
         return VStack(alignment: .leading, spacing: 8) {
             TextField("Deny rule", text: $text, prompt: Text("For example: \(kind.example)")).labelsHidden().textFieldStyle(.roundedBorder)
-                .font(.body.monospaced()).autocorrectionDisabled().accessibilityLabel("Deny rule").focused($typing).onAppear { typing = true }
+                .zoomFont(.body).monospaced().autocorrectionDisabled().accessibilityLabel("Deny rule").focused($typing).onAppear { typing = true }
             Group {
-                if let rule { Text("Saves as \(Text(rule).font(.callout.monospaced()))").textSelection(.enabled) }
+                if let rule { Text("Saves as \(Text(rule).monospaced())").textSelection(.enabled) }
                 else if !empty { Text(kind.problem).foregroundStyle(.red) }
                 Text(kind.hint).foregroundStyle(.secondary)
             }
-            .font(.callout).fixedSize(horizontal: false, vertical: true)
+            .zoomFont(.callout).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button(save) { if let rule, action(rule) { adding = false; editing = nil } }.disabled(rule == nil || taken)
                 Button("Cancel") { adding = false; editing = nil }
-                if taken { Text("This rule is already in the list.").font(.callout).foregroundStyle(.secondary) }
+                if taken { Text("This rule is already in the list.").zoomFont(.callout).foregroundStyle(.secondary) }
             }
-            .controlSize(.small)
+            .zoomControls(small: true)
         }
     }
 }

@@ -293,13 +293,13 @@ struct Changes: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("New access").font(.title2.weight(.semibold))
+                Text("New access").zoomFont(.title2, .semibold)
                 Text("Checked every 10 minutes while this app is open. Losing access isn't listed.").foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Notify me when a tool gains access", isOn: .init(get: { store.alertsOn }, set: store.setAlerts))
                 Toggle("Open at login", isOn: .init(get: { store.opensAtLogin }, set: store.setLogin))
-                if let p = store.problem { Text(p).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                if let p = store.problem { Text(p).zoomFont(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             }
             if store.watch.history.isEmpty {
                 Text("Nothing new yet. What your tools can reach today is the starting point.").foregroundStyle(.secondary)
@@ -307,14 +307,14 @@ struct Changes: View {
                 let days = Dictionary(grouping: store.watch.history) { Calendar.current.startOfDay(for: $0.date) }
                 ForEach(days.keys.sorted(by: >), id: \.self) { d in
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(d.formatted(date: .complete, time: .omitted)).font(.headline)
+                        Text(d.formatted(date: .complete, time: .omitted)).zoomFont(.headline)
                         ForEach(days[d]!) { ChangeRow(change: $0) }
                     }
                 }
             }
         }
         .padding(24)
-        .frame(maxWidth: 860, alignment: .leading)
+        .zoomFrame(maxWidth: 860)
         .textSelection(.enabled)
     }
 }
@@ -323,13 +323,13 @@ struct ChangeRow: View {
     let change: AccessChange
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: change.level.symbol).foregroundStyle(change.level.color).frame(width: 18).accessibilityLabel(change.level.label)
+            Image(systemName: change.level.symbol).foregroundStyle(change.level.color).zoomFrame(width: 18).accessibilityLabel(change.level.label)
             VStack(alignment: .leading, spacing: 2) {
                 Text(change.tool)
-                Text(change.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(change.text).zoomFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 16)
-            Text(change.date.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+            Text(change.date.formatted(date: .omitted, time: .shortened)).zoomFont(.caption).foregroundStyle(.secondary)
         }
     }
 }

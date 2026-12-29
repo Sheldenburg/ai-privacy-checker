@@ -18,6 +18,7 @@ enum InstructionScope: Hashable {
 /// Shows and edits the instructions one tool reads: CLAUDE.md, AGENTS.md and so on.
 struct InstructionsPage: View {
     @EnvironmentObject var store: Store
+    @Environment(\.zoom) private var zoom
     let tool: Tool
     let scope: InstructionScope
     @State private var files: [InstructionFile] = []
@@ -41,7 +42,7 @@ struct InstructionsPage: View {
             HStack(spacing: 14) {
                 ToolIcon(tool: tool, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(parent.map { "Included in \($0)" } ?? (scope == .global ? "Instructions for all projects" : "Instructions for this project")).font(.title2.weight(.semibold))
+                    Text(parent.map { "Included in \($0)" } ?? (scope == .global ? "Instructions for all projects" : "Instructions for this project")).zoomFont(.title2, .semibold)
                     Text(intro)
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -54,13 +55,13 @@ struct InstructionsPage: View {
                         }
                         .labelsHidden().fixedSize().accessibilityLabel("File")
                     } else {
-                        Text(store.short(file.path)).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(file.path)
+                        Text(store.short(file.path)).zoomFont(.callout).monospaced().lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(file.path)
                     }
                     Spacer(minLength: 0)
                     includeButton(store.includes(in: draft?.text ?? "", at: file.path, tool))
                     if file.exists { Button("Show in Finder") { store.reveal(file.path) } }
                 }
-                if let n = file.note { Text(n).font(.callout).foregroundStyle(.secondary) }
+                if let n = file.note { Text(n).zoomFont(.callout).foregroundStyle(.secondary) }
                 if tool.id == "claude-code", file.exists { audit(file) }
                 if draft != nil {
                     PlainEditor(text: .init(get: { store.drafts[file.path]?.text ?? "" }, set: { store.drafts[file.path]?.text = $0; saved = false }))
@@ -76,7 +77,7 @@ struct InstructionsPage: View {
                     .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    status(file).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    status(file).zoomFont(.callout).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 12)
                     if conflict {
                         Button("Load the new version") { load(fresh: true) }.help("Your unsaved changes will be lost.")
@@ -89,7 +90,7 @@ struct InstructionsPage: View {
         }
         .padding(24)
         // Without a minimum, the text is measured one letter wide and its height becomes the window's minimum.
-        .frame(minWidth: 480, maxWidth: 860, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 480, maxWidth: 860 * zoom, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { refresh(); load() }
         .onChange(of: current) { copied = false; load() }
@@ -118,7 +119,7 @@ struct InstructionsPage: View {
                     }
             }
         }
-        .font(.callout)
+        .zoomFont(.callout)
     }
 
     private func name(_ path: String) -> String { (path as NSString).lastPathComponent }
@@ -190,7 +191,7 @@ struct PlainEditor: NSViewRepresentable {
         v.isRichText = false; v.allowsUndo = true; v.usesFindBar = true
         v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false
         v.isAutomaticTextReplacementEnabled = false; v.isAutomaticSpellingCorrectionEnabled = false
-        v.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        v.font = font(context)
         v.textContainerInset = NSSize(width: 8, height: 10)
         v.setAccessibilityLabel("Instructions")
         v.string = text
@@ -202,7 +203,9 @@ struct PlainEditor: NSViewRepresentable {
         context.coordinator.text = $text
         let v = scroll.documentView as! NSTextView
         if v.string != text { v.string = text; v.undoManager?.removeAllActions() }
+        if v.font != font(context) { v.font = font(context) }
     }
+    private func font(_ context: Context) -> NSFont { .monospacedSystemFont(ofSize: 12 * context.environment.zoom, weight: .regular) }
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {

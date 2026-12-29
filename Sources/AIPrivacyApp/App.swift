@@ -102,7 +102,9 @@ extension Report {
 struct ToolIcon: View {
     let tool: Tool
     var size: CGFloat = 22
+    @Environment(\.zoom) private var zoom
     var body: some View {
+        let size = size * zoom
         Group {
             if let p = tool.appPath {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: p)).resizable()

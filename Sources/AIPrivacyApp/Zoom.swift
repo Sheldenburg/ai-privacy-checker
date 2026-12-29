@@ -20,21 +20,68 @@ struct ZoomCommands: Commands {
     }
 }
 
-/// Lays the content out in a proportionally smaller or larger space, so text wraps to the window at any zoom.
-private struct ZoomLayout: Layout {
-    let zoom: Double
-    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let s = subviews[0].sizeThatFits(inner(p))
-        return CGSize(width: s.width * zoom, height: s.height * zoom)
+// Zooming sets real sizes instead of using scaleEffect. A scaled page no longer lines up with the screen's pixels,
+// which makes text blurry on a screen that isn't Retina.
+
+private struct ZoomKey: EnvironmentKey { static let defaultValue = 1.0 }
+extension EnvironmentValues {
+    var zoom: Double {
+        get { self[ZoomKey.self] }
+        set { self[ZoomKey.self] = newValue }
     }
-    func placeSubviews(in b: CGRect, proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews[0].place(at: b.origin, proposal: inner(p))
+}
+
+private struct ZoomFont: ViewModifier {
+    @Environment(\.zoom) private var zoom
+    let style: Font.TextStyle
+    let weight: Font.Weight?
+    func body(content: Content) -> some View { content.font(font) }
+
+    private var font: Font {
+        guard zoom != 1 else { return weight.map { Font.system(style).weight($0) } ?? .system(style) }
+        let native: NSFont.TextStyle = switch style {
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .caption: .caption1
+        default: .body
+        }
+        return .system(size: NSFont.preferredFont(forTextStyle: native).pointSize * zoom, weight: weight ?? (style == .headline ? .bold : .regular))
     }
-    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { .init(width: p.width.map { $0 / zoom }, height: p.height.map { $0 / zoom }) }
+}
+
+/// macOS draws controls in fixed sizes, so they move up one size when the text is much larger.
+private struct ZoomControls: ViewModifier {
+    @Environment(\.zoom) private var zoom
+    let small: Bool
+    func body(content: Content) -> some View {
+        content.controlSize(zoom >= 1.25 ? (small ? .regular : .large) : (small ? .small : .regular))
+            // At actual size, macOS picks the small label itself.
+            .transformEnvironment(\.font) { if small, zoom != 1 { $0 = .system(size: NSFont.smallSystemFontSize * zoom) } }
+    }
+}
+
+private struct ZoomFrame: ViewModifier {
+    @Environment(\.zoom) private var zoom
+    let width: CGFloat?, maxWidth: CGFloat?
+    func body(content: Content) -> some View {
+        content.frame(width: width.map { $0 * zoom }).frame(maxWidth: maxWidth.map { $0 * zoom }, alignment: .leading)
+    }
+}
+
+private struct ZoomIndent: ViewModifier {
+    @Environment(\.zoom) private var zoom
+    let width: CGFloat
+    func body(content: Content) -> some View { content.padding(.leading, width * zoom) }
 }
 
 extension View {
-    func zoomed(_ zoom: Double) -> some View {
-        ZoomLayout(zoom: zoom) { scaleEffect(zoom, anchor: .topLeading) }
-    }
+    /// Draws a page at this zoom. Inside it, use the modifiers below in place of `font`, `controlSize` and fixed widths.
+    func zoomed(_ zoom: Double) -> some View { font(zoom == 1 ? nil : .system(size: 13 * zoom)).zoomControls().environment(\.zoom, zoom) }
+    func zoomFont(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> some View { modifier(ZoomFont(style: style, weight: weight)) }
+    func zoomControls(small: Bool = false) -> some View { modifier(ZoomControls(small: small)) }
+    func zoomFrame(width: CGFloat? = nil, maxWidth: CGFloat? = nil) -> some View { modifier(ZoomFrame(width: width, maxWidth: maxWidth)) }
+    func zoomIndent(_ width: CGFloat) -> some View { modifier(ZoomIndent(width: width)) }
 }

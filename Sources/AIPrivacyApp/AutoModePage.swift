@@ -34,7 +34,7 @@ struct AutoModePage: View {
             HStack(spacing: 14) {
                 ToolIcon(tool: tool, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Auto mode rules").font(.title2.weight(.semibold))
+                    Text("Auto mode rules").zoomFont(.title2, .semibold)
                     Text("In auto mode, Claude Code checks each action and decides whether to run it. Deny rules block an action before that check. The other rules adjust the check, and you write them in plain English.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -56,14 +56,14 @@ struct AutoModePage: View {
                 }
                 fileBox
             }
-            .font(.callout)
+            .zoomFont(.callout)
             if let deny = store.denyRules { DenyRuleList(rules: deny) }
             if let rules = store.autoRules {
                 ForEach(AutoModeRules.List.allCases, id: \.self) { RuleList(list: $0, rules: rules) }
             }
         }
         .padding(24)
-        .frame(maxWidth: 860, alignment: .leading)
+        .zoomFrame(maxWidth: 860)
         .frame(maxWidth: .infinity)
         .onAppear { store.loadAutoRules() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.loadAutoRules() }
@@ -79,7 +79,7 @@ struct AutoModePage: View {
     private var fileBox: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Saved in \(Text(AutoModeRules.file).font(.callout.monospaced())) for every project")
+                Text("Saved in \(Text(AutoModeRules.file).monospaced()) for every project")
                 Text("Claude can read and repeat these rules, so don't put passwords or keys in them.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -116,8 +116,8 @@ struct RuleList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(list.title).font(.headline)
-                Text(list.meaning).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(list.title).zoomFont(.headline)
+                Text(list.meaning).zoomFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if off {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -128,7 +128,7 @@ struct RuleList: View {
                     Spacer(minLength: 12)
                     Button("Bring back built-in rules") { store.setRules(list, [AutoModeRules.defaults] + (rules.lists[list] ?? [])) }
                 }
-                .font(.callout)
+                .zoomFont(.callout)
             }
             ForEach(Array(own.enumerated()), id: \.offset) { _, rule in
                 Divider()
@@ -136,12 +136,12 @@ struct RuleList: View {
                     editor(save: "Save") { replace(rule, with: cleaned) }
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(rule).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Text(rule).zoomFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 12)
                         Button("Edit") { adding = false; text = rule; editing = rule }.accessibilityLabel("Edit rule: \(rule)")
                         Button("Remove") { replace(rule, with: nil) }.accessibilityLabel("Remove rule: \(rule)")
                     }
-                    .controlSize(.small)
+                    .zoomControls(small: true)
                 }
             }
             if adding {
@@ -149,7 +149,7 @@ struct RuleList: View {
                 editor(save: "Add") { store.setRules(list, (rules.lists[list] ?? [AutoModeRules.defaults]) + [cleaned]) }
             }
             HStack(spacing: 14) {
-                if !adding { Button("Add rule") { editing = nil; text = ""; adding = true }.controlSize(.small).accessibilityLabel("Add rule to \(list.title)") }
+                if !adding { Button("Add rule") { editing = nil; text = ""; adding = true }.zoomControls(small: true).accessibilityLabel("Add rule to \(list.title)") }
                 if !off {
                     Button(showBuiltIn ? "Hide built-in rules" : "Show built-in rules") { showBuiltIn.toggle(); if showBuiltIn { store.loadBuiltInRules() } }
                         .buttonStyle(.link).accessibilityLabel("\(showBuiltIn ? "Hide" : "Show") built-in rules for \(list.title)")
@@ -175,9 +175,9 @@ struct RuleList: View {
             HStack(spacing: 10) {
                 Button(save) { if action() { adding = false; editing = nil } }.disabled(cleaned.isEmpty || cleaned == AutoModeRules.defaults || taken)
                 Button("Cancel") { adding = false; editing = nil }
-                if taken { Text("This rule is already in the list.").font(.callout).foregroundStyle(.secondary) }
+                if taken { Text("This rule is already in the list.").zoomFont(.callout).foregroundStyle(.secondary) }
             }
-            .controlSize(.small)
+            .zoomControls(small: true)
         }
     }
 
@@ -188,11 +188,11 @@ struct RuleList: View {
                     Text(rule.replacingOccurrences(of: "**", with: "")).lineLimit(3).help(rule).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            .zoomFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         } else if store.loadingBuiltIn {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Asking Claude Code for its built-in rules…") }.font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 8) { ProgressView().zoomControls(small: true); Text("Asking Claude Code for its built-in rules…") }.zoomFont(.callout).foregroundStyle(.secondary)
         } else {
-            Text("Couldn't get them from Claude Code. You can see them by running claude auto-mode defaults in Terminal.").font(.callout).foregroundStyle(.secondary)
+            Text("Couldn't get them from Claude Code. You can see them by running claude auto-mode defaults in Terminal.").zoomFont(.callout).foregroundStyle(.secondary)
         }
     }
 }
