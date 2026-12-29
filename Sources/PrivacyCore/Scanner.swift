@@ -29,6 +29,16 @@ public struct Scanner {
                 // It can also hold grants of its own, listed in System Settings as "claude".
                 tools[i].findings += mac.findings(clients: ["com.anthropic.claude-code"], app: "Claude Code", bundlePath: nil).filter { $0.evidence == .macOS && $0.level >= .notice }
             }
+            // Terminals only start agents, so these two don't apply to them.
+            if !tools[i].id.hasPrefix("host-") {
+                if tools[i].findings(in: .sandbox).isEmpty {
+                    tools[i].findings.append(Finding(.sandbox, .unknown, short: "Not checked", "This app doesn't check \(tools[i].name)'s sandbox yet", evidence: .unreadable))
+                }
+                if tools[i].findings(in: .connections).isEmpty {
+                    tools[i].findings.append(Finding(.connections, .ok, short: "None found", "No connectors found in its settings on this Mac",
+                                                     "Connectors added in an online account or for a single project aren't checked.", evidence: .setting))
+                }
+            }
             // Settings of an app that is gone can't do anything until it is reinstalled.
             if tools[i].presence == .leftover {
                 for j in tools[i].findings.indices where tools[i].findings[j].level == .high { tools[i].findings[j].level = .notice }
@@ -80,9 +90,9 @@ public struct Scanner {
         let present = Self.credentialPlaces.filter { home.exists(home($0)) }
         let open = present.filter { p in !denied.contains { $0.contains(p) } }.map { "~/" + $0 }
         guard !open.isEmpty else {
-            return Finding(.secrets, .ok, short: "None in reach", "No common credential folders in reach", evidence: .observed)
+            return Finding(.secrets, .ok, short: "None found", "No common credential folders in reach", evidence: .observed)
         }
-        return Finding(.secrets, read == .auto ? .high : .notice, short: read == .auto ? "Keys readable" : read == .reviewed ? "Keys, AI-reviewed" : "Keys, if approved",
+        return Finding(.secrets, read == .auto ? .high : .notice, short: read == .auto ? "Can read keys" : read == .reviewed ? "AI-reviewed (Auto mode)" : "Asks first",
                        read == .auto ? "Can read your credential files without asking" : read == .reviewed ? "Can read your credential files if an AI reviewer allows it" : "Can read your credential files if you approve",
                        "\(list(open, max: 12)). \(why)", evidence: .observed).tracked("credentials", open, "readable credential location")
     }
@@ -91,16 +101,16 @@ public struct Scanner {
         let names = Set(live.flatMap(\.envNames)), secret = names.filter(SecretNames.looksSecret).sorted()
         let exported = shell.names.keys.filter(SecretNames.looksSecret).sorted()
         if !secret.isEmpty {
-            return Finding(.secrets, .high, short: "Secrets in env", "\(plural(secret.count, "secret")) in its environment right now",
+            return Finding(.secrets, .high, short: "Exposed", "\(plural(secret.count, "secret")) in its environment right now",
                            "\(list(secret, max: 12)). Names only; values were not read. Commands it starts normally inherit these.",
                            evidence: .observed, source: "running process").tracked("env-secrets", secret, "exposed secret")
         }
         if !exported.isEmpty {
-            return Finding(.secrets, .notice, short: "Secrets in shell", "Your shell profile exports \(plural(exported.count, "secret"))",
+            return Finding(.secrets, .notice, short: "Exposed", "Your shell profile exports \(plural(exported.count, "secret"))",
                            "\(list(exported, max: 12)). Anything started from a terminal inherits these.", evidence: .setting,
                            source: shell.names[exported[0]], fix: "Move them out of the shell profile and load them per project").tracked("shell-secrets", exported, "secret exported by your shell")
         }
-        return Finding(.secrets, .ok, short: "No secrets in env", "No secret-looking environment variables found",
+        return Finding(.secrets, .ok, short: "None found", "No secret-looking environment variables found",
                        names.isEmpty ? "\(tool) isn't running or hides its environment, so only your shell profile was checked."
                                      : "Checked \(plural(names.count, "variable")) in the running process, by name.",
                        evidence: names.isEmpty ? .setting : .observed)
@@ -110,7 +120,7 @@ public struct Scanner {
         let on = servers.compactMapValues { $0 as? [String: Any] }.filter { $0.value.bool("disabled") != true && $0.value.bool("enabled") != false }
         guard !on.isEmpty else { return [] }
         var out = [Finding(.connections, .notice, short: plural(on.count, "connector"), "\(plural(on.count, "MCP connector")) switched on",
-                           "\(list(on.keys.sorted(), max: 12)). Each one runs its own code or sends data to its own service.",
+                           "\(list(on.keys.sorted(), max: 12)). Each one runs its own code or sends data to its own service. Counted from its main settings file on this Mac, so connectors added in an online account or for a single project aren't included.",
                            evidence: .setting, source: home.short(file)).tracked("connectors", on.keys.sorted(), "MCP connector")]
         let plain = on.filter { _, s in
             [s.dict("env"), s.dict("headers"), s.dict("http_headers")].compactMap { $0 }.contains { d in
@@ -118,7 +128,7 @@ public struct Scanner {
             }
         }.keys.sorted()
         if !plain.isEmpty {
-            out.append(Finding(.secrets, .high, short: "Keys in config", "Connector credentials stored as plain text",
+            out.append(Finding(.secrets, .high, short: "Exposed", "Connector credentials stored as plain text",
                                "\(list(plain)). Any tool that can read this file can use them.", evidence: .setting, source: home.short(file),
                                fix: "Move the value into an environment variable or keychain and rotate it").tracked("plain-credentials", plain, "connector with a plain-text credential"))
         }
@@ -145,6 +155,7 @@ public struct Scanner {
     func use(_ a: Activity) -> [FolderUse] {
         a.topFolders.prefix(8).map { .init(path: home.short($0.path), reads: $0.reads, writes: $0.writes) }
     }
+    static let claudePrivacy = "https://claude.ai/settings/data-privacy-controls"
     static let training = "Whether chats may train models is saved in your online account, not on this Mac."
 
     // MARK: Claude Code
@@ -157,6 +168,16 @@ public struct Scanner {
         case "plan": (inside ? .auto : .ask, .ask)
         case "dontAsk": (inside ? .auto : .blocked, .blocked)
         default: (inside ? .auto : .ask, .ask)
+        }
+    }
+
+    static func approvalName(_ mode: String) -> String {
+        switch mode {
+        case "bypassPermissions": "Never asks"
+        case "auto": "AI-reviewed (Auto mode)"
+        case "acceptEdits": "Asks sometimes"
+        case "dontAsk": "Blocks by default"
+        default: "Asks first"
         }
     }
 
@@ -196,25 +217,25 @@ public struct Scanner {
             let n = modes.filter { $0 == mode }.count
             var d = live.isEmpty ? "Your settings start every session in bypass mode." : "\(plural(n, "running session is", "running sessions are")) in bypass mode now."
             if !live.isEmpty && configured != mode { d += " Your settings file doesn't set this, so it came from the app or command that started the session." }
-            t.findings.append(Finding(.approvals, .high, short: "Bypassed", "Runs without asking you", d, evidence: evidence, source: source,
+            t.findings.append(Finding(.approvals, .high, short: "Never asks", "Runs without asking you", d, evidence: evidence, source: source,
                                       fix: "Pick the default or plan permission mode in the app that starts Claude Code").tracked("approval-mode"))
         } else {
-            t.findings.append(Finding(.approvals, ["auto", "acceptEdits"].contains(mode) ? .notice : .ok, short: mode == "default" ? "Asks first" : mode,
+            t.findings.append(Finding(.approvals, ["auto", "acceptEdits"].contains(mode) ? .notice : .ok, short: Self.approvalName(mode),
                                       live.isEmpty ? "Starts in \(mode) mode" : "Running in \(mode) mode",
                                       live.isEmpty ? "Not running now, so this is from your settings." : "No running session is in bypass mode.",
                                       evidence: evidence, source: source).tracked("approval-mode"))
         }
         let vs = home.json(home("Library/Application Support/Code/User/settings.json")) ?? [:]
         if vs.bool("claudeCode.allowDangerouslySkipPermissions") == true {
-            t.findings.append(Finding(.approvals, .notice, short: "Bypass allowed", "Bypass mode is unlocked in VS Code", evidence: .setting,
+            t.findings.append(Finding(.approvals, .notice, short: "", "Bypass mode is unlocked in VS Code", evidence: .setting,
                                       source: "VS Code settings", fix: "Remove claudeCode.allowDangerouslySkipPermissions"))
         }
         if home.json(home("Library/Application Support/Claude/claude_desktop_config.json"))?.dict("preferences")?.bool("bypassPermissionsModeEnabled") == true {
-            t.findings.append(Finding(.approvals, .notice, short: "Bypass allowed", "Bypass mode is unlocked in the Claude desktop app", evidence: .setting,
+            t.findings.append(Finding(.approvals, .notice, short: "", "Bypass mode is unlocked in the Claude desktop app", evidence: .setting,
                                       source: "claude_desktop_config.json", fix: "Turn it off in the desktop app's Claude Code settings"))
         }
         let sandboxed = s.dict("sandbox")?.bool("enabled") == true
-        t.findings.append(Finding(.approvals, sandboxed ? .ok : .notice, short: sandboxed ? "Sandboxed" : "No sandbox",
+        t.findings.append(Finding(.sandbox, sandboxed ? .ok : .notice, short: sandboxed ? "On" : "Off",
                                   sandboxed ? "Shell sandbox is on" : "Shell sandbox is off",
                                   sandboxed ? "Commands can write only to the project and a temp folder, but can still read most files."
                                             : "Commands it runs can change any file you can edit and reach any website.",
@@ -228,7 +249,7 @@ public struct Scanner {
             let names: [(AutoModeRules.List, String)] = [(.hardDeny, "always blocked"), (.softDeny, "blocked unless you ask"), (.environment, "your environment")]
             let off = names.filter { rules.builtInsOff($0.0) }
             if !off.isEmpty {
-                t.findings.append(Finding(.approvals, off.contains { $0.0 != .environment } ? .high : .notice, short: "Auto rules off", "Auto mode's built-in rules are switched off for: \(list(off.map(\.1)))",
+                t.findings.append(Finding(.approvals, off.contains { $0.0 != .environment } ? .high : .notice, short: mode == "auto" ? "AI-reviewed (Auto mode)" : "", "Auto mode's built-in rules are switched off for: \(list(off.map(\.1)))",
                                           "Your own list replaces them because it doesn't include \"$defaults\". This matters when Claude Code runs in auto mode.", evidence: .setting, source: home.short(file),
                                           fix: "Open Auto mode rules and choose Bring back built-in rules").tracked("auto-mode-defaults", off.map(\.1), "auto mode list without built-in rules"))
             } else if rules.count > 0 {
@@ -248,11 +269,11 @@ public struct Scanner {
         t.findings.append(fileFinding(outside, trusted: t.folders.dropFirst().filter(\.exists).count))
 
         // Secrets
-        t.findings.append(credentials(read: outside.0, denied: perms.strs("deny") ?? [], why: outside.0 == .auto ? "Bypass mode skips the prompt." : outside.0 == .reviewed ? "In auto mode, a reviewer decides instead of you." : "Reads outside the project prompt first."))
+        t.findings.append(credentials(read: outside.0, denied: perms.strs("deny") ?? [], why: outside.0 == .auto ? "Bypass mode skips the prompt." : outside.0 == .reviewed ? "In auto mode, a second AI model decides instead of you." : "Reads outside the project prompt first."))
         t.findings.append(environment(live, tool: "Claude Code"))
         if !act.sensitive.isEmpty {
             let top = act.sensitive.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { home.short($0.key) }
-            t.findings.append(Finding(.secrets, .high, short: "Opened secrets", "Opened \(plural(top.count, "sensitive file")) in the last \(days) days",
+            t.findings.append(Finding(.secrets, .high, short: "Exposed", "Opened \(plural(top.count, "sensitive file")) in the last \(days) days",
                                       "\(list(top, max: 8)). File tools only; files read by shell commands aren't counted.", evidence: .observed, source: "~/.claude/projects",
                                       fix: "Add deny rules such as Read(**/.env) to ~/.claude/settings.json").tracked("opened-secrets", top, "opened sensitive file"))
         }
@@ -264,15 +285,15 @@ public struct Scanner {
             let hit = names.compactMap { setting($0, env: env, file: file, live) }.first { Switches.on($0.value) } ?? quiet.flatMap { Switches.on($0.value) ? $0 : nil }
             if let hit { t.findings.append(Finding(.telemetry, .ok, short: "Off", "\(title): off", evidence: .setting, source: hit.source)) }
             else if cloud { t.findings.append(Finding(.telemetry, .ok, short: "Off", "\(title): off by default with your cloud provider", evidence: .vendorDefault)) }
-            else { t.findings.append(Finding(.telemetry, .notice, short: "On by default", "\(title): on", detail, evidence: .vendorDefault, source: "code.claude.com/docs/en/data-usage", fix: fix).tracked(title)) }
+            else { t.findings.append(Finding(.telemetry, .notice, short: "On", "\(title): on", detail, evidence: .vendorDefault, source: "code.claude.com/docs/en/data-usage", fix: fix).tracked(title)) }
         }
         outbound(["DISABLE_TELEMETRY", "DO_NOT_TRACK"], title: "Usage metrics", detail: "Anthropic says these never include code, prompts or file paths.", fix: "Add \"DISABLE_TELEMETRY\": \"1\" to env in ~/.claude/settings.json")
         outbound(["DISABLE_ERROR_REPORTING"], title: "Error reports", detail: "This is the default for Pro, Max and Ultra sign-ins; other plans are off. Known secrets and paths are redacted before sending.", fix: "Add \"DISABLE_ERROR_REPORTING\": \"1\" to env in ~/.claude/settings.json")
         let otel = Switches.on(setting("CLAUDE_CODE_ENABLE_TELEMETRY", env: env, file: file, live)?.value)
         let prompts = Switches.on(setting("OTEL_LOG_USER_PROMPTS", env: env, file: file, live)?.value)
-        t.findings.append(Finding(.telemetry, otel ? (prompts ? .high : .notice) : .ok, short: otel ? "OTel on" : "OTel off",
+        t.findings.append(Finding(.telemetry, otel ? (prompts ? .high : .notice) : .ok, short: otel ? (prompts ? "Sends prompts" : "On") : "Off",
                                   otel ? "OpenTelemetry export: on\(prompts ? ", including your prompts" : "")" : "OpenTelemetry export: off", evidence: otel ? .setting : .vendorDefault).tracked("otel"))
-        t.findings.append(Finding(.telemetry, .unknown, short: "Training unknown", "Model training choice", Self.training, evidence: .unreadable, fix: "Check claude.ai/settings/data-privacy-controls"))
+        t.findings.append(Finding(.telemetry, .unknown, short: "", "Model training choice", Self.training, evidence: .online, fix: "Check \(Self.claudePrivacy)").linked(Self.claudePrivacy))
 
         // Connections and history
         t.findings += connectors(state.dict("mcpServers") ?? [:], file: home(".claude.json"))
@@ -288,9 +309,10 @@ public struct Scanner {
     func fileFinding(_ a: (Access, Access), trusted: Int, scope: String = "trusted") -> Finding {
         let extra = trusted > 0 ? "\(plural(trusted, "\(scope) folder")) listed below." : ""
         switch a {
-        case (.auto, .auto): return Finding(.files, .high, short: "Read + write all", "Can read and change any file you can, without asking", extra, evidence: .observed).tracked("file-reach")
-        case (.auto, _): return Finding(.files, .notice, short: "Reads all", "Can read any file you can; asks before changing files outside the project", extra, evidence: .vendorDefault).tracked("file-reach")
-        case (.reviewed, _): return Finding(.files, .notice, short: "AI-reviewed", "An AI reviewer decides on files outside the project", extra, evidence: .setting).tracked("file-reach")
+        case (.auto, .auto): return Finding(.files, .high, short: "Can change any file", "Can read and change any file you can, without asking", extra, evidence: .observed).tracked("file-reach")
+        case (.auto, _): return Finding(.files, .notice, short: "Can read any file", "Can read any file you can; asks before changing files outside the project", extra, evidence: .vendorDefault).tracked("file-reach")
+        case (.reviewed, _): return Finding(.files, .notice, short: "AI-reviewed (Auto mode)", "An AI reviewer decides on files outside the project",
+                                             "Claude Code is in auto mode. When it wants a file outside your project folders, a second AI model allows or blocks it, usually without asking you. Inside trusted folders it doesn't need approval.\(extra.isEmpty ? "" : " " + extra)", evidence: .setting).tracked("file-reach")
         default: return Finding(.files, .ok, short: "Project only", "Limited to project folders unless you approve more", extra, evidence: .vendorDefault)
         }
     }
@@ -312,12 +334,12 @@ public struct Scanner {
             t.folders += args[(i + 1)...].map { folder($0, .ask, .ask, "Filesystem connector") }
         }
         t.findings.append(t.folders.isEmpty
-            ? Finding(.files, .ok, short: "None listed", "No folders listed in its settings", evidence: .setting, source: home.short(file))
-            : Finding(.files, .notice, short: plural(t.folders.count, "folder"), "\(plural(t.folders.count, "folder")) opened up in settings", list(t.folders.map(\.path)), evidence: .setting, source: home.short(file)).tracked("opened-folders"))
+            ? Finding(.files, .ok, short: "No folders allowed", "No folders listed in its settings", evidence: .setting, source: home.short(file))
+            : Finding(.files, .notice, short: plural(t.folders.count, "folder") + " allowed", "\(plural(t.folders.count, "folder")) opened up in settings", list(t.folders.map { "\($0.path) (\($0.basis.lowercased()))" }), evidence: .setting, source: home.short(file)).tracked("opened-folders"))
         let all = p.bool("allowAllBrowserActions") == true
-        t.findings.append(Finding(.approvals, all ? .high : .ok, short: all ? "Browser: open" : "Browser: asks", all ? "Browser actions run without asking" : "Browser actions are not pre-approved", evidence: .setting, source: home.short(file)))
-        t.findings.append(Finding(.telemetry, .unknown, short: "Can't tell", "No documented local switch for usage data", "The settings file has no documented telemetry setting to read.", evidence: .unreadable))
-        t.findings.append(Finding(.telemetry, .unknown, short: "Training unknown", "Model training choice", Self.training, evidence: .unreadable, fix: "Check claude.ai/settings/data-privacy-controls"))
+        t.findings.append(Finding(.approvals, all ? .high : .ok, short: all ? "Never asks" : "Asks first", all ? "Browser actions run without asking" : "Browser actions are not pre-approved", evidence: .setting, source: home.short(file)))
+        t.findings.append(Finding(.telemetry, .unknown, short: "Unknown", "No documented local switch for usage data", "The settings file has no documented telemetry setting to read.", evidence: .unreadable))
+        t.findings.append(Finding(.telemetry, .unknown, short: "", "Model training choice", Self.training, evidence: .online, fix: "Check \(Self.claudePrivacy)").linked(Self.claudePrivacy))
         t.findings += mac.findings(clients: ["com.anthropic.claudefordesktop"], app: "Claude", bundlePath: bundle)
         t.findings.append(environment(live, tool: "Claude"))
         t.findings += connectors(servers, file: file) + browser("anthropic.claude_browser", "Claude")
@@ -353,16 +375,21 @@ public struct Scanner {
         let source = sessions.isEmpty ? home.short(file) : "running process"
         let evidence: Evidence = !sessions.isEmpty ? .observed : configured == nil ? .vendorDefault : .setting
         if open {
-            t.findings.append(Finding(.approvals, .high, short: "No sandbox", "Runs with the sandbox switched off",
+            t.findings.append(Finding(.sandbox, .high, short: "Off", "Runs with the sandbox switched off",
                 (full > 0 ? "\(plural(full, "running session has", "running sessions have")) full access now." : "Set as the default in your config.")
                 + (full > 0 && configured != "danger-full-access" ? " Your config file doesn't set this, so it came from the app or command that started the session." : ""),
                 evidence: evidence, source: source, fix: "Choose a more limited access level in the Codex composer, or run /permissions in the CLI").tracked("approval-mode"))
         } else {
-            t.findings.append(Finding(.approvals, .ok, short: "Sandboxed", "Runs in a sandbox (\(sandbox ?? "default"))",
+            t.findings.append(Finding(.sandbox, .ok, short: "On", "Runs in a sandbox (\(sandbox ?? "default"))",
                 sessions.isEmpty ? "No session is running now, so this is from your settings." : "No running session has full access.", evidence: evidence, source: source))
         }
-        if sessions.isEmpty ? c.string("approval_policy") == "never" : sessions.contains(where: { $0.approval == "never" }) {
-            t.findings.append(Finding(.approvals, .high, short: "Never asks", "Approval prompts are turned off", evidence: sessions.isEmpty ? .setting : .observed, source: source, fix: "Set approval_policy = \"on-request\""))
+        let policies = sessions.isEmpty ? [c.string("approval_policy")] : sessions.map(\.approval), asked: Evidence = sessions.isEmpty ? .setting : .observed
+        if policies.contains("never") {
+            t.findings.append(Finding(.approvals, .high, short: "Never asks", "Approval prompts are turned off", evidence: asked, source: source, fix: "Set approval_policy = \"on-request\""))
+        } else if open {
+            t.findings.append(Finding(.approvals, .notice, short: "Asks sometimes", "Approval prompts are on, but the sandbox is off", "With no sandbox to step outside of, it can do most things without asking.", evidence: asked, source: source))
+        } else {
+            t.findings.append(Finding(.approvals, .ok, short: "Asks first", "Asks before going outside its sandbox", "Commands that stay inside the sandbox can run without asking.", evidence: policies.contains { $0 != nil } ? asked : .vendorDefault, source: source))
         }
         let writeOut: Access = open ? .auto : .ask, writeIn: Access = open || sandbox != "read-only" ? .auto : .ask
         t.folders = [.init(path: Self.everything, read: .auto, write: writeOut, basis: open ? "Full access" : "Sandbox allows reading", exists: true)]
@@ -373,25 +400,25 @@ public struct Scanner {
         t.findings.append(fileFinding((.auto, writeOut), trusted: t.folders.dropFirst().filter(\.exists).count))
         if !open {
             let net = c.bool("sandbox_workspace_write", "network_access") == true
-            t.findings.append(Finding(.approvals, net ? .notice : .ok, short: net ? "Network on" : "Network off", net ? "Sandboxed commands can use the network" : "Sandboxed commands can't use the network", evidence: net ? .setting : .vendorDefault, source: home.short(file)))
+            t.findings.append(Finding(.sandbox, net ? .notice : .ok, short: net ? "On, with internet" : "On", net ? "Sandboxed commands can use the network" : "Sandboxed commands can't use the network", evidence: net ? .setting : .vendorDefault, source: home.short(file)))
         }
 
         t.findings.append(credentials(read: .auto, why: "Its sandbox blocks writes, not reads."))
         t.findings.append(environment(live, tool: "Codex"))
         let inherit = c.string("shell_environment_policy", "inherit") ?? "all"
         let filtered = c.bool("shell_environment_policy", "ignore_default_excludes") == false || inherit == "none" || inherit == "core"
-        t.findings.append(Finding(.secrets, filtered ? .ok : .notice, short: filtered ? "Env filtered" : "Env passed on", filtered ? "Secret-looking variables are filtered from commands" : "Passes KEY, SECRET and TOKEN variables to commands",
+        t.findings.append(Finding(.secrets, filtered ? .ok : .notice, short: "", filtered ? "Secret-looking variables are filtered from commands" : "Passes KEY, SECRET and TOKEN variables to commands",
                                   evidence: filtered ? .setting : .vendorDefault, source: home.short(file), fix: filtered ? nil : "Set ignore_default_excludes = false under [shell_environment_policy]"))
 
         let stats = c.bool("analytics", "enabled")
-        t.findings.append(Finding(.telemetry, stats == false ? .ok : .notice, short: stats == false ? "Off" : stats == nil ? "On by default" : "On", "Usage analytics: \(stats == false ? "off" : "on")",
+        t.findings.append(Finding(.telemetry, stats == false ? .ok : .notice, short: stats == false ? "Off" : "On", "Usage analytics: \(stats == false ? "off" : "on")",
                                   stats == false ? "" : "OpenAI describes this as anonymous usage and health data.", evidence: stats == nil ? .vendorDefault : .setting, source: home.short(file), fix: stats == false ? nil : "Add enabled = false under [analytics] in ~/.codex/config.toml"))
         let exporter = c.string("otel", "exporter") ?? (c.tables.contains { $0.starts(with: ["otel", "exporter"]) } ? "custom" : "none"), otel = exporter != "none"
         let prompts = c.bool("otel", "log_user_prompt") == true
-        t.findings.append(Finding(.telemetry, otel ? (prompts ? .high : .notice) : .ok, short: otel ? "OTel on" : "OTel off", "OpenTelemetry export: \(otel ? "on" + (prompts ? ", including your prompts" : "") : "off")", evidence: otel ? .setting : .vendorDefault, source: home.short(file)).tracked("otel"))
+        t.findings.append(Finding(.telemetry, otel ? (prompts ? .high : .notice) : .ok, short: otel ? (prompts ? "Sends prompts" : "On") : "Off", "OpenTelemetry export: \(otel ? "on" + (prompts ? ", including your prompts" : "") : "off")", evidence: otel ? .setting : .vendorDefault, source: home.short(file)).tracked("otel"))
         let fb = c.bool("feedback", "enabled")
-        t.findings.append(Finding(.telemetry, .ok, short: "Feedback", "Feedback upload: \(fb == false ? "off" : "only when you send /feedback")", evidence: fb == nil ? .vendorDefault : .setting, source: home.short(file)))
-        t.findings.append(Finding(.telemetry, .unknown, short: "Training unknown", "Model training choice", Self.training, evidence: .unreadable, fix: "Check Data Controls in ChatGPT settings"))
+        t.findings.append(Finding(.telemetry, .ok, short: "Off", "Feedback upload: \(fb == false ? "off" : "only when you send /feedback")", evidence: fb == nil ? .vendorDefault : .setting, source: home.short(file)))
+        t.findings.append(Finding(.telemetry, .unknown, short: "", "Model training choice", Self.training, evidence: .online, fix: "Check Data Controls in ChatGPT settings"))
 
         t.findings += mac.findings(clients: ["com.openai."], app: "ChatGPT", bundlePath: bundle)
         let plugins = c.children(of: "plugins").filter { c.bool("plugins", $0, "enabled") == true }.map { $0.components(separatedBy: "@")[0] }
@@ -430,17 +457,17 @@ public struct Scanner {
         let on = auto.filter { ($0.value as? Bool) == true || ($0.value as? [String: Any])?.bool("approve") == true }.keys
         let risky = on.filter { ["rm", "sed", "curl", "wget", "bash", "sh", "zsh", "python", "python3", "node", "chmod", "sudo", "ssh", "kill"].contains($0) }.sorted()
         if s.bool("chat.tools.global.autoApprove") == true {
-            t.findings.append(Finding(.approvals, .high, short: "Bypassed", "Chat tools run without asking", evidence: .setting, source: home.short(file), fix: "Remove chat.tools.global.autoApprove"))
+            t.findings.append(Finding(.approvals, .high, short: "Never asks", "Chat tools run without asking", evidence: .setting, source: home.short(file), fix: "Remove chat.tools.global.autoApprove"))
         } else if !on.isEmpty {
-            t.findings.append(Finding(.approvals, risky.isEmpty ? .notice : .high, short: risky.isEmpty ? plural(on.count, "auto rule") : "Auto-runs \(risky[0])",
+            t.findings.append(Finding(.approvals, risky.isEmpty ? .notice : .high, short: "Asks sometimes",
                                       "\(plural(on.count, "terminal command")) pre-approved for chat", risky.isEmpty ? "" : "Includes \(list(risky)), which can delete or change files.", evidence: .setting, source: home.short(file), fix: "Trim chat.tools.terminal.autoApprove in settings.json").tracked("terminal-rules", risky, "risky command that runs without asking"))
         } else {
             t.findings.append(Finding(.approvals, .ok, short: "Asks first", "No commands pre-approved for chat", evidence: .vendorDefault, source: home.short(file)))
         }
         let level = s.str("telemetry.telemetryLevel") ?? (s.bool("telemetry.enableTelemetry") == false ? "off" : nil)
-        t.findings.append(Finding(.telemetry, level == "off" ? .ok : .notice, short: level == nil ? "On by default" : level == "off" ? "Off" : "Level: \(level!)", "Editor telemetry: \(level ?? "all")", level == "off" ? "" : "Extensions may collect their own data on top.",
+        t.findings.append(Finding(.telemetry, level == "off" ? .ok : .notice, short: level == "off" ? "Off" : "On", "Editor telemetry: \(level ?? "all")", level == "off" ? "" : "Extensions may collect their own data on top.",
                                   evidence: level == nil ? .vendorDefault : .setting, source: home.short(file), fix: level == "off" ? nil : "Set \"telemetry.telemetryLevel\": \"off\"").tracked("editor-telemetry"))
-        t.findings.append(Finding(.files, .ok, short: "Open workspace", "Chat works in the folder you have open", "Shell commands you approve aren't limited to it.", evidence: .vendorDefault))
+        t.findings.append(Finding(.files, .ok, short: "Project only", "Chat works in the folder you have open", "Shell commands you approve aren't limited to it.", evidence: .vendorDefault))
         t.findings.append(environment(live, tool: name))
         return (t, s, file)
     }
@@ -451,7 +478,7 @@ public struct Scanner {
         let raw = Self.stateValue(home("Library/Application Support/Cursor/User/globalStorage/state.vscdb"), "cursorai/donotchange/newPrivacyMode2")
         let mode = raw.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }?.str("privacyMode")
         let safe = mode.map { $0.contains("NO_TRAINING") || $0.contains("NO_STORAGE") }
-        t.findings.append(Finding(.telemetry, safe == true ? .ok : safe == nil ? .unknown : .notice, short: safe == true ? "No training" : safe == nil ? "Privacy unknown" : "Privacy mode off",
+        t.findings.append(Finding(.telemetry, safe == true ? .ok : safe == nil ? .unknown : .notice, short: "",
                                   safe == true ? "Privacy mode: on" : safe == nil ? "Privacy mode couldn't be read" : "Privacy mode: off", mode.map { "Last saved as \($0)." } ?? "", evidence: mode == nil ? .unreadable : .setting, source: "Cursor state database", fix: safe == true ? nil : "Cursor Settings > General > Privacy Mode").tracked("privacy-mode"))
         if t.presence == .installed { t.findings += mac.findings(clients: ["com.todesktop.230313mzl4w4u92"], app: "Cursor", bundlePath: t.appPath) }
         let mcp = home(".cursor/mcp.json")
@@ -485,10 +512,10 @@ public struct Scanner {
                      presence: cli("copilot") != nil ? .installed : home.exists(file) ? .leftover : .absent, running: !live.isEmpty)
         guard t.presence != .absent else { return t }
         let open = live.contains { $0.flags.contains("--allow-all-tools") || $0.flags.contains("--allow-all") || $0.flags.contains("--yolo") }
-        t.findings.append(Finding(.approvals, open ? .high : .ok, short: open ? "Bypassed" : "Asks first", open ? "A running session has all tools allowed" : "Asks before using tools", evidence: open ? .observed : .vendorDefault))
+        t.findings.append(Finding(.approvals, open ? .high : .ok, short: open ? "Never asks" : "Asks first", open ? "A running session has all tools allowed" : "Asks before using tools", evidence: open ? .observed : .vendorDefault))
         t.folders = (c.strs("trustedFolders") ?? c.strs("trusted_folders") ?? []).map { folder($0, .auto, .ask, "Folder you trusted") }
         t.findings.append(fileFinding(open ? (.auto, .auto) : (.ask, .ask), trusted: t.folders.filter(\.exists).count))
-        t.findings.append(Finding(.telemetry, .notice, short: "On by default", "Usage telemetry: on", "It can only be turned off per run, not in settings.", evidence: .vendorDefault, source: "docs.github.com", fix: "Start it with --disable-client-telemetry"))
+        t.findings.append(Finding(.telemetry, .notice, short: "On", "Usage telemetry: on", "It can only be turned off per run, not in settings.", evidence: .vendorDefault, source: "docs.github.com", fix: "Start it with --disable-client-telemetry"))
         t.findings.append(credentials(read: open ? .auto : .ask, why: open ? "A running session has all tools allowed." : "Paths outside the current folder prompt first."))
         t.findings.append(environment(live, tool: "Copilot CLI"))
         let mcp = home(".copilot/mcp-config.json")
@@ -506,20 +533,20 @@ public struct Scanner {
             p.flags.contains("--yolo") || p.flags.contains("-y") ? "yolo" : p.flags.last { $0.hasPrefix(flag) }.map { String($0.dropFirst(flag.count)) } ?? configured ?? "default"
         }
         let open = modes.contains("yolo"), mode = modes.contains("auto_edit") ? "auto_edit" : modes.first ?? configured
-        t.findings.append(Finding(.approvals, open ? .high : mode == "auto_edit" ? .notice : .ok, short: open ? "Bypassed" : mode == "auto_edit" ? "Edits freely" : "Asks first",
+        t.findings.append(Finding(.approvals, open ? .high : mode == "auto_edit" ? .notice : .ok, short: open ? "Never asks" : mode == "auto_edit" ? "Asks sometimes" : "Asks first",
                                   open ? "A running session approves everything" : "Approval mode: \(mode ?? "default")", evidence: !live.isEmpty ? .observed : mode == nil ? .vendorDefault : .setting, source: live.isEmpty ? home.short(file) : "running process"))
         t.folders = ((home.json(home(".gemini/trustedFolders.json")) ?? [:]).filter { ($0.value as? String)?.hasPrefix("TRUST") == true }).keys.sorted().map { folder($0, .auto, .ask, "Folder you trusted") }
         t.folders += (s.dict("context")?.strs("includeDirectories") ?? []).map { folder($0, .auto, .ask, "Extra folder in settings") }
         t.findings.append(fileFinding(open ? (.auto, .auto) : (.ask, .ask), trusted: t.folders.filter(\.exists).count))
         let stats = s.dict("privacy")?.bool("usageStatisticsEnabled")
-        t.findings.append(Finding(.telemetry, stats == false ? .ok : .notice, short: stats == false ? "Off" : stats == nil ? "On by default" : "On", "Usage statistics: \(stats == false ? "off" : "on")", evidence: stats == nil ? .vendorDefault : .setting, source: home.short(file),
+        t.findings.append(Finding(.telemetry, stats == false ? .ok : .notice, short: stats == false ? "Off" : "On", "Usage statistics: \(stats == false ? "off" : "on")", evidence: stats == nil ? .vendorDefault : .setting, source: home.short(file),
                                   fix: stats == false ? nil : "Set privacy.usageStatisticsEnabled to false in ~/.gemini/settings.json"))
         let otel = setting("GEMINI_TELEMETRY_ENABLED", env: nil, file: file, live).map { Switches.on($0.value) } ?? s.dict("telemetry")?.bool("enabled") ?? false
-        t.findings.append(Finding(.telemetry, otel ? .notice : .ok, short: otel ? "OTel on" : "OTel off", "OpenTelemetry export: \(otel ? "on" : "off")", evidence: otel ? .setting : .vendorDefault, source: home.short(file)).tracked("otel"))
+        t.findings.append(Finding(.telemetry, otel ? .notice : .ok, short: otel ? "On" : "Off", "OpenTelemetry export: \(otel ? "on" : "off")", evidence: otel ? .setting : .vendorDefault, source: home.short(file)).tracked("otel"))
         t.findings.append(credentials(read: open ? .auto : .ask, why: open ? "A running session approves everything." : "Shell commands prompt first."))
         t.findings.append(environment(live, tool: "Gemini CLI"))
         if s.dict("security")?.dict("environmentVariableRedaction")?.bool("enabled") != true {
-            t.findings.append(Finding(.secrets, .notice, short: "Env passed on", "Doesn't hide secret variables from commands", evidence: .vendorDefault, source: home.short(file), fix: "Turn on security.environmentVariableRedaction.enabled"))
+            t.findings.append(Finding(.secrets, .notice, short: "", "Doesn't hide secret variables from commands", evidence: .vendorDefault, source: home.short(file), fix: "Turn on security.environmentVariableRedaction.enabled"))
         }
         t.findings += connectors(s.dict("mcpServers") ?? [:], file: file)
         return t
@@ -555,8 +582,8 @@ public struct Scanner {
             if name.hasPrefix("T3") {
                 let v = setting("T3CODE_TELEMETRY_ENABLED", env: nil, file: "", live)
                 let off = v.map { !Switches.on($0.value) } ?? false
-                t.findings.append(off ? Finding(.telemetry, .ok, short: "Off in shell", "Telemetry switched off in your shell", v?.source == "running process" ? "The running app has this setting." : "It only applies if the app picks up your shell profile.", evidence: .setting, source: v?.source)
-                                      : Finding(.telemetry, .unknown, short: "Can't tell", "Telemetry setting not found", evidence: .unreadable))
+                t.findings.append(off ? Finding(.telemetry, .ok, short: "Off", "Telemetry switched off in your shell", v?.source == "running process" ? "The running app has this setting." : "It only applies if the app picks up your shell profile.", evidence: .setting, source: v?.source)
+                                      : Finding(.telemetry, .unknown, short: "Unknown", "Telemetry setting not found", evidence: .unreadable))
             }
             t.folderNote = "Command-line agents started from \(name) share the macOS permissions listed here."
             return t

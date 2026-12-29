@@ -94,7 +94,7 @@ struct Overview: View {
     let report: Report
     let select: (String) -> Void
     @State private var hovered: String?
-    private let columns: [PrivacyCore.Category] = [.files, .approvals, .telemetry, .system, .secrets, .connections]
+    private let columns: [PrivacyCore.Category] = [.files, .approvals, .sandbox, .telemetry, .secrets, .connections]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -119,7 +119,8 @@ struct Overview: View {
                             HStack(spacing: 8) { ToolIcon(tool: t, size: 20); Text(t.name).fontWeight(.medium).multilineTextAlignment(.leading) }.padding(.leading, 8)
                         }
                         ForEach(columns, id: \.self) { c in
-                            RowCell(id: t.id, hovered: $hovered, select: select) { Cell(finding: t.top(c)) }
+                            RowCell(id: t.id, hovered: $hovered, select: select) { Cell(finding: t.status(c)) }
+                                .help(t.status(c).map { $0.detail.isEmpty ? $0.title : "\($0.title)\n\n\($0.detail)" } ?? "Doesn't apply to this app")
                         }
                         RowCell(id: t.id, hovered: $hovered, select: select, fills: false) {
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -132,8 +133,12 @@ struct Overview: View {
                 ForEach([Level.high, .notice, .ok, .unknown], id: \.self) { l in
                     Label { Text(l.label) } icon: { Image(systemName: l.symbol).foregroundStyle(l.color) }
                 }
+                Spacer()
+                Text("Point at a status to see what it means.")
             }
             .font(.caption).foregroundStyle(.secondary)
+            Text("Telemetry covers usage data only. Whether your chats train AI models is usually set in your online account. Open a tool to see where to check.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(24)
         .frame(maxWidth: 1100, alignment: .leading)
@@ -172,11 +177,10 @@ struct Cell: View {
                 Text(f.short).font(.callout).foregroundStyle(f.level == .high ? .primary : .secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .help(f.title)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(f.category.short): \(f.title). \(f.level.label)")
         } else {
-            Text("–").foregroundStyle(.tertiary).accessibilityLabel("Nothing found")
+            Text("–").foregroundStyle(.tertiary).accessibilityLabel("Doesn't apply to this app")
         }
     }
 }
@@ -304,7 +308,7 @@ struct FindingRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(finding.title)
                 if !finding.detail.isEmpty { Text(finding.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                if let fix = finding.fix {
+                if finding.link == nil, let fix = finding.fix {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("What to do: \(fix)").font(.callout).fixedSize(horizontal: false, vertical: true)
                         Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
@@ -315,7 +319,12 @@ struct FindingRow: View {
                 }
             }
             Spacer(minLength: 16)
-            Text(finding.evidence.label).font(.caption).foregroundStyle(.secondary).help(finding.source ?? finding.evidence.label)
+            if let link = finding.link {
+                Button("Check your setting", systemImage: "arrow.up.right.square") { NSWorkspace.shared.open(link) }
+                    .controlSize(.small).fixedSize().help(link.absoluteString)
+            } else if finding.evidence != .online {
+                Text(finding.evidence.label).font(.caption).foregroundStyle(.secondary).help(finding.source ?? finding.evidence.label)
+            }
         }
     }
 }

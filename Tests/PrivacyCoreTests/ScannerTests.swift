@@ -89,15 +89,15 @@ private func claude(_ pid: Int32, _ args: String...) -> RunningProcess { process
     }
     // Finished sessions don't count, and neither does bypass being merely available.
     try check(short: "Asks first", .ok, write: .ask)
-    try check(claude(7, "--permission-mode=auto", "--allow-dangerously-skip-permissions"), short: "auto", .notice, write: .reviewed)
+    try check(claude(7, "--permission-mode=auto", "--allow-dangerously-skip-permissions"), short: "AI-reviewed (Auto mode)", .notice, write: .reviewed)
     // Resumed in auto after bypassed prompts.
     session(startedDaysAgo: 0.5)
-    try check(claude(7, "--permission-mode=auto"), short: "auto", .notice, write: .reviewed)
+    try check(claude(7, "--permission-mode=auto"), short: "AI-reviewed (Auto mode)", .notice, write: .reviewed)
     // Switched to bypass after it started.
     session(startedDaysAgo: 2)
-    try check(claude(7, "--permission-mode=auto"), short: "Bypassed", .high, write: .auto)
+    try check(claude(7, "--permission-mode=auto"), short: "Never asks", .high, write: .auto)
     // One bypassed session is enough.
-    try check(claude(8, "--permission-mode", "auto"), claude(9, "--dangerously-skip-permissions"), short: "Bypassed", .high, write: .auto)
+    try check(claude(8, "--permission-mode", "auto"), claude(9, "--dangerously-skip-permissions"), short: "Never asks", .high, write: .auto)
 }
 
 @Test func quietClaudeSetupIsNotFlagged() throws {
@@ -106,7 +106,9 @@ private func claude(_ pid: Int32, _ args: String...) -> RunningProcess { process
     f.write(".claude/settings.json", #"{"env":{"DISABLE_TELEMETRY":"1","DISABLE_ERROR_REPORTING":"1"},"sandbox":{"enabled":true}}"#)
     let t = try #require(f.scan().tools.first { $0.id == "claude-code" })
     #expect(t.highCount == 0)
+    #expect(t.status(.sandbox)?.short == "On" && t.status(.connections)?.short == "None found" && t.status(.connections)?.level == .ok)
     #expect(t.folders[0].read == .ask && t.folders[0].write == .ask)
+    #expect(t.status(.telemetry)?.short == "Off" && t.findings(in: .telemetry).contains { $0.title == "Model training choice" && $0.evidence == .online && $0.link?.host() == "claude.ai" })
     #expect(t.findings(in: .telemetry).allSatisfy { $0.level <= .unknown })
 }
 
@@ -121,11 +123,11 @@ private func claude(_ pid: Int32, _ args: String...) -> RunningProcess { process
     var server = process("codex", 1, ["app-server"])
     for procs in [[], [server]] {
         let t = try #require(f.scan(procs: procs).tools.first { $0.id == "openai" })
-        #expect(t.top(.approvals)?.level == .ok && t.folders[0].write == .ask)
+        #expect(t.top(.approvals)?.level == .ok && t.top(.sandbox)?.level == .ok && t.folders[0].write == .ask)
     }
     server.sessionLogs = [f.home(".codex/sessions/s.jsonl")]
     let r = f.scan(procs: [server]), t = try #require(r.tools.first { $0.id == "openai" })
-    #expect(t.top(.approvals)?.short == "No sandbox" && t.folders[0].write == .auto)
+    #expect(t.top(.sandbox)?.short == "Off" && t.top(.sandbox)?.level == .high && t.top(.approvals)?.short == "Asks sometimes" && t.folders[0].write == .auto)
     #expect(t.findings.contains { $0.title.contains("plain text") && $0.category == .secrets })
     #expect(!String(decoding: try JSONEncoder().encode(r), as: UTF8.self).contains("sekret-value"))
 }

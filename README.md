@@ -1,6 +1,6 @@
 # AI Privacy Checker
 
-A macOS app that shows what each AI tool on your Mac can reach: files, approvals, telemetry,
+A macOS app that shows what each AI tool on your Mac can reach: files, approvals, sandbox, telemetry,
 screen and Mac control, secrets, connected services and stored history.
 
 It covers Claude Code, Claude, ChatGPT & Codex, Cursor, VS Code & Copilot, Copilot CLI and Gemini CLI,
