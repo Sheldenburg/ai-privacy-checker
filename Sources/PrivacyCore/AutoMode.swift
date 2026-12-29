@@ -6,20 +6,11 @@ public struct AutoModeRules: Equatable, Sendable {
     public enum List: String, CaseIterable, Sendable {
         case environment, allow, softDeny = "soft_deny", hardDeny = "hard_deny"
     }
-    public enum Problem: Error, LocalizedError {
-        case unreadable, changed, unexpected
-        public var errorDescription: String? {
-            switch self {
-            case .unreadable: "~/.claude/settings.json has something this page can't read, so nothing can be changed here. Open the file to check it."
-            case .changed: "These rules changed on disk since you opened this page. Nothing was saved. The page now shows the new version."
-            case .unexpected: "The edit would have changed more than these rules, so nothing was saved."
-            }
-        }
-    }
+    public typealias Problem = ClaudeSettings.Problem
 
     /// Stands for Claude Code's built-in entries. A list without it replaces them.
     public static let defaults = "$defaults"
-    public static let file = "~/.claude/settings.json"
+    public static let file = ClaudeSettings.file
 
     /// Only the lists the file sets, exactly as written.
     public var lists: [List: [String]] = [:]
@@ -29,7 +20,7 @@ public struct AutoModeRules: Equatable, Sendable {
     public var count: Int { List.allCases.reduce(0) { $0 + own($1).count } }
 
     public static func load(_ home: Home) throws -> AutoModeRules {
-        guard let d = try SettingsList.contents(home) else { return .init() }
+        guard let d = try ClaudeSettings.contents(home) else { return .init() }
         return try parse(d)
     }
 
@@ -93,58 +84,5 @@ public struct AutoModeRules: Equatable, Sendable {
         let d = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         return p.terminationStatus == 0 ? d : nil
-    }
-}
-
-/// Changes one value in JSON text and keeps the rest of the text as it was written.
-struct JSONEditor {
-    let b: [UInt8]
-    init(_ b: [UInt8]) { self.b = b }
-    private func blank(_ i: Int) -> Bool { [32, 9, 10, 13].contains(b[i]) }
-
-    func find(_ path: [String]) -> Range<Int>? {
-        if !path.isEmpty { return JSONLocator(b).find(path) }
-        guard let first = b.indices.first(where: { !blank($0) }), let last = b.indices.last(where: { !blank($0) }) else { return nil }
-        return first..<last + 1
-    }
-    /// Follows the file's own indentation, taken from its first line that has any.
-    func indent(_ depth: Int) -> String {
-        for line in b.split(separator: 10).dropFirst() {
-            let lead = line.prefix { $0 == 32 || $0 == 9 }
-            if !lead.isEmpty, lead.count < line.count { return String(repeating: String(decoding: lead, as: UTF8.self), count: depth) }
-        }
-        return String(repeating: "  ", count: depth)
-    }
-    func string(_ s: String) -> String {
-        let e = JSONEncoder(); e.outputFormatting = .withoutEscapingSlashes
-        return String(decoding: (try? e.encode(s)) ?? Data("\"\"".utf8), as: UTF8.self)
-    }
-    func array(_ a: [String], depth: Int) -> String {
-        a.isEmpty ? "[]" : "[\n" + a.map { indent(depth + 1) + string($0) }.joined(separator: ",\n") + "\n\(indent(depth))]"
-    }
-    func replace(_ path: [String], with text: String) -> [UInt8]? {
-        find(path).map { Array(b[..<$0.lowerBound]) + Array(text.utf8) + Array(b[$0.upperBound...]) }
-    }
-    /// Adds a member at the end of the object at `path`.
-    func insert(_ key: String, _ text: String, into path: [String]) -> [UInt8]? {
-        guard let r = find(path), b[r.lowerBound] == UInt8(ascii: "{") else { return nil }
-        let close = r.upperBound - 1
-        guard let last = (r.lowerBound..<close).last(where: { !blank($0) }) else { return nil }
-        let member = "\n\(indent(path.count + 1))\(string(key)): \(text)"
-        if last == r.lowerBound { return Array(b[...last]) + Array((member + "\n" + indent(path.count)).utf8) + Array(b[close...]) }
-        return Array(b[...last]) + Array(("," + member).utf8) + Array(b[(last + 1)...])
-    }
-    /// Takes out a member together with its key and one comma.
-    func remove(_ path: [String]) -> [UInt8]? {
-        guard let v = find(path), let parent = find(Array(path.dropLast())) else { return nil }
-        // Back over the colon and the key.
-        guard var i = (parent.lowerBound..<v.lowerBound).last(where: { b[$0] == UInt8(ascii: ":") }) else { return nil }
-        repeat { i -= 1 } while blank(i)
-        repeat { i -= 1 } while !(b[i] == UInt8(ascii: "\"") && b[i - 1] != UInt8(ascii: "\\"))
-        var start = i, end = v.upperBound
-        while blank(start - 1) { start -= 1 }
-        if b[start - 1] == UInt8(ascii: ",") { start -= 1 }
-        else if let c = (end..<parent.upperBound).first(where: { !blank($0) }), b[c] == UInt8(ascii: ",") { end = c + 1 }
-        return Array(b[..<start]) + Array(b[end...])
     }
 }

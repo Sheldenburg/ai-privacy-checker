@@ -9,9 +9,10 @@ import UserNotifications
 
     @Published var report: Report?
     @Published var scanning = false
-    @Published var selection: String? = "overview" { didSet { if selection != oldValue { instructions = nil; showsAutoMode = false } } }
-    /// The auto mode page of Claude Code.
-    @Published var showsAutoMode = false
+    @Published var selection: String? = "overview" { didSet { if selection != oldValue { instructions = nil; settingsPage = nil } } }
+    enum SettingsPage { case autoMode, sandbox }
+    /// The second page of Claude Code, for one part of its settings.
+    @Published var settingsPage: SettingsPage?
     /// The second page of the selected tool, for its CLAUDE.md or similar.
     @Published var instructions: InstructionScope? { didSet { included = [] } }
     /// Files opened from that page because it includes them, such as AGENTS.md. The last one is showing.
@@ -199,11 +200,14 @@ import UserNotifications
     /// Newest last.
     @Published private(set) var ruleChanges: [RuleChange] = []
 
+    private var trustedProjects: (folders: [String], home: Home) {
+        var h = home; h.fullDisk = report?.canReadMacPermissions ?? false
+        return (report?.tools.first { $0.id == "claude-code" }?.folders.filter { $0.exists && $0.basis == Scanner.trusted }.map(\.path) ?? [], h)
+    }
     func loadAutoRules() {
         do { autoRules = try AutoModeRules.load(home); autoProblem = nil } catch { autoRules = nil; autoProblem = error.localizedDescription }
         do { denyOnDisk = try DenyRules.load(home); denyRules = denyOnDisk ?? [] } catch { denyRules = nil; autoProblem = error.localizedDescription }
-        var h = home; h.fullDisk = report?.canReadMacPermissions ?? false
-        let folders = report?.tools.first { $0.id == "claude-code" }?.folders.filter { $0.exists && $0.basis == Scanner.trusted }.map(\.path) ?? []
+        let (folders, h) = trustedProjects
         ignoredAutoMode = AutoModeRules.ignored(in: folders, home: h)
     }
     @discardableResult func setRules(_ list: AutoModeRules.List, _ after: [String]?) -> Bool {
@@ -237,8 +241,42 @@ import UserNotifications
             loadingBuiltIn = false
         }
     }
-    func showAutoModeInVSCode() { openInVSCode(AutoModeRules.file, line: SettingsLine.autoMode(home.expand(AutoModeRules.file))) }
-    var hasClaudeSettings: Bool { home.exists(home.expand(AutoModeRules.file)) }
+    func showClaudeSettingInVSCode(_ paths: [String]...) { openInVSCode(ClaudeSettings.file, line: SettingsLine.claudeSetting(paths, in: home.expand(ClaudeSettings.file))) }
+    var hasClaudeSettings: Bool { home.exists(home.expand(ClaudeSettings.file)) }
+
+    // MARK: Sandbox
+
+    struct SandboxChange { var key: SandboxSettings.Key, before: SandboxSettings.Value?, after: SandboxSettings.Value? }
+    @Published private(set) var sandbox: SandboxSettings?
+    @Published private(set) var sandboxProblem: String?
+    @Published private(set) var sandboxOverrides: [SandboxSettings.Override] = []
+    /// Newest last.
+    @Published private(set) var sandboxChanges: [SandboxChange] = []
+
+    func loadSandbox() {
+        do { sandbox = try SandboxSettings.load(home); sandboxProblem = nil } catch { sandbox = nil; sandboxProblem = error.localizedDescription }
+        let (folders, h) = trustedProjects
+        sandboxOverrides = SandboxSettings.overrides(in: folders, home: h)
+    }
+    @discardableResult func setSandbox(_ key: SandboxSettings.Key, _ after: SandboxSettings.Value?) -> Bool {
+        let before = sandbox?.values[key]
+        guard before != after else { return true }
+        guard write(key, after, replacing: before) else { return false }
+        sandboxChanges.append(.init(key: key, before: before, after: after))
+        return true
+    }
+    func undoSandboxChange() {
+        guard let c = sandboxChanges.last else { return }
+        // If the setting changed elsewhere, going back would throw that away.
+        if write(c.key, c.before, replacing: c.after) { sandboxChanges.removeLast() } else { sandboxChanges = [] }
+    }
+    private func write(_ key: SandboxSettings.Key, _ new: SandboxSettings.Value?, replacing old: SandboxSettings.Value?) -> Bool {
+        do {
+            try SandboxSettings.save(key, new, replacing: old, home: home)
+            loadSandbox(); scan()
+            return true
+        } catch { loadSandbox(); sandboxProblem = error.localizedDescription; return false }
+    }
 
     // MARK: Notifications
 

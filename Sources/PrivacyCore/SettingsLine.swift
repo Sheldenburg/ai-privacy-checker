@@ -8,11 +8,10 @@ public enum SettingsLine {
         return file.hasSuffix(".toml") ? toml(String(decoding: d, as: UTF8.self), folder) : json([UInt8](d), folder)
     }
 
-    /// Where auto mode's rules, or else the deny rules, start in Claude Code's settings.
-    public static func autoMode(_ file: String) -> Int? {
+    /// Where a setting such as `sandbox` starts in Claude Code's settings. Takes the first of these the file has.
+    public static func claudeSetting(_ paths: [[String]], in file: String) -> Int? {
         guard let d = try? Data(contentsOf: URL(fileURLWithPath: file)) else { return nil }
-        let find = JSONLocator([UInt8](d)).find
-        return line([UInt8](d), find(["autoMode"]) ?? find(DenyRules.path))
+        return line([UInt8](d), paths.lazy.compactMap(JSONLocator([UInt8](d)).find).first)
     }
     private static func line(_ b: [UInt8], _ at: Range<Int>?) -> Int? { at.map { r in b[..<r.lowerBound].reduce(1) { $0 + ($1 == 10 ? 1 : 0) } } }
 

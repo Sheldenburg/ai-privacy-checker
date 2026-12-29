@@ -6,7 +6,7 @@ public enum DenyRules {
     static let path = ["permissions", "deny"]
 
     /// Nil when the file has no such list.
-    public static func load(_ home: Home) throws -> [String]? { try SettingsList.contents(home).flatMap { try SettingsList.read($0, path) } }
+    public static func load(_ home: Home) throws -> [String]? { try ClaudeSettings.contents(home).flatMap { try SettingsList.read($0, path) } }
     public static func save(_ rules: [String]?, replacing before: [String]?, home: Home) throws {
         try SettingsList.save(path, rules, replacing: before, home: home)
     }

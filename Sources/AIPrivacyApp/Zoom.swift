@@ -40,6 +40,7 @@ private struct ZoomFont: ViewModifier {
     private var font: Font {
         guard zoom != 1 else { return weight.map { Font.system(style).weight($0) } ?? .system(style) }
         let native: NSFont.TextStyle = switch style {
+        case .title: .title1
         case .title2: .title2
         case .title3: .title3
         case .headline: .headline

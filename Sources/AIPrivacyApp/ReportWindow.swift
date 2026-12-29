@@ -36,8 +36,8 @@ struct ReportWindow: View {
             // The report stays underneath, so going back lands on the same row.
             ZStack {
                 let page = store.instructions.flatMap { scope in store.report?.tools.first { $0.id == store.selection }.map { (tool: $0, scope: scope) } }
-                let auto = store.showsAutoMode ? store.report?.tools.first { $0.id == "claude-code" } : nil
-                let covered = page != nil || auto != nil
+                let settings = store.settingsPage.flatMap { page in store.report?.tools.first { $0.id == "claude-code" }.map { (tool: $0, page: page) } }
+                let covered = page != nil || settings != nil
                 ScrollView {
                     Group {
                         if store.selection == "changes" {
@@ -53,16 +53,20 @@ struct ReportWindow: View {
                     .zoomed(zoom)
                 }
                 .opacity(covered ? 0 : 1).disabled(covered).accessibilityHidden(covered)
-                if let auto { ScrollView { AutoModePage(tool: auto).zoomed(zoom) } }
+                if let settings {
+                    ScrollView {
+                        Group { if settings.page == .autoMode { AutoModePage(tool: settings.tool) } else { SandboxPage(tool: settings.tool) } }.zoomed(zoom)
+                    }
+                }
                 if let page { InstructionsPage(tool: page.tool, scope: page.scope).zoomed(zoom).id(page.scope) }
             }
         }
         .toolbar {
             if (store.selection ?? "overview") != "overview" {
                 ToolbarItem(placement: .navigation) {
-                    let back = !store.included.isEmpty ? "Back to the file that includes this one" : store.instructions != nil || store.showsAutoMode ? "Back to report" : "Back to overview"
+                    let back = !store.included.isEmpty ? "Back to the file that includes this one" : store.instructions != nil || store.settingsPage != nil ? "Back to report" : "Back to overview"
                     Button(back, systemImage: "chevron.left") {
-                        if !store.included.isEmpty { store.included.removeLast() } else if store.instructions != nil { store.instructions = nil } else if store.showsAutoMode { store.showsAutoMode = false } else { store.selection = "overview" }
+                        if !store.included.isEmpty { store.included.removeLast() } else if store.instructions != nil { store.instructions = nil } else if store.settingsPage != nil { store.settingsPage = nil } else { store.selection = "overview" }
                     }
                     .keyboardShortcut("[", modifiers: .command)
                     .help(back)
@@ -284,8 +288,12 @@ struct ToolDetail: View {
                             Button("Check permissions", action: checkPermissions).zoomIndent(28)
                         }
                         if c == .approvals && tool.id == "claude-code" {
-                            Button("Auto mode rules") { store.showsAutoMode = true }.zoomIndent(28)
+                            Button("Auto mode rules") { store.settingsPage = .autoMode }.zoomIndent(28)
                                 .help("See and change what auto mode blocks and allows")
+                        }
+                        if c == .sandbox && tool.id == "claude-code" {
+                            Button("Sandbox settings") { store.settingsPage = .sandbox }.zoomIndent(28)
+                                .help("Turn the sandbox on or off and choose what commands can reach")
                         }
                         if c == .files { Folders(tool: tool, days: days) }
                     }
@@ -523,6 +531,7 @@ struct TrustStatus: View {
             save(Changes().environmentObject(store), 860, look, "\(dir)/changes-\(scheme).png")
             for t in r.tools where scheme == "light" || t.id == "openai" { save(ToolDetail(tool: t, days: r.logDays).environmentObject(store), 860, look, "\(dir)/\(t.id)-\(scheme).png") }
             if let t = r.tools.first(where: { $0.id == "claude-code" }) { save(AutoModePage(tool: t).environmentObject(store), 860, look, "\(dir)/auto-mode-\(scheme).png") }
+            if let t = r.tools.first(where: { $0.id == "claude-code" }) { save(SandboxPage(tool: t).environmentObject(store), 860, look, "\(dir)/sandbox-\(scheme).png") }
             // Real folders, so the page shows what this Mac has. It only reads them.
             let real = Store(); real.report = r
             for t in r.tools where Instructions.fileName(for: t.id) != nil { save(InstructionsPage(tool: t, scope: .global).frame(height: 600).environmentObject(real), 860, look, "\(dir)/\(t.id)-instructions-\(scheme).png") }
