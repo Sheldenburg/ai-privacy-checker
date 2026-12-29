@@ -84,6 +84,10 @@ you've added to that check and lets you add, edit and remove them in plain Engli
 - auto mode rules in a project's settings, which Claude Code ignores
 - that these rules do nothing in bypass mode
 
+The page also has **Deny rules**, which block a command, file or website before auto mode sees it, in every mode including bypass. Type
+something like `git reset --hard` and the app writes the rule for you: `Bash(git reset --hard *)`. A deny rule matches the command as
+written, so the same command written another way can get through. Deny rules in a project's own settings aren't shown.
+
 The rules are saved in `~/.claude/settings.json`. **Show built-in rules** runs `claude auto-mode defaults` on your Mac to list Claude Code's own.
 
 ## Screen, mic and folder permissions
@@ -111,7 +115,7 @@ are judged by their settings.
 
 - Scanning is read-only. The app changes a tool's file only when you click a button. **Stop trusting**, **Remove all missing** and
   **Undo** on the Claude Code page switch the `true` or `false` of those folders in `~/.claude.json` and nothing else. **Save** on an
-  instructions page writes the file you edited, unless it changed on disk after you opened it. The auto mode page changes only `autoMode` in
+  instructions page writes the file you edited, unless it changed on disk after you opened it. The auto mode page changes only `autoMode` and `permissions.deny` in
   `~/.claude/settings.json`. The only data it saves for itself is its own list of known access, in
   `~/Library/Application Support/AI Privacy Checker/`, readable only by your user account.
 - No network code. **Audit with Claude** starts Claude Code in Terminal, and Claude Code goes online.

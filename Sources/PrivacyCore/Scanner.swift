@@ -244,6 +244,10 @@ public struct Scanner {
             t.findings.append(Finding(.approvals, .ok, short: "Allow rules", "\(plural(allow.count, "always-allow rule")) for every project", list(allow), evidence: .setting, source: home.short(file)))
         }
 
+        if let deny = perms.strs("deny"), !deny.isEmpty {
+            t.findings.append(Finding(.approvals, .ok, short: "Deny rules", "\(plural(deny.count, "deny rule")) for every project", list(deny), evidence: .setting, source: home.short(file)))
+        }
+
         if let rules = try? AutoModeRules.load(home) {
             // Losing the built-in blocks is the serious one. Losing the built-in exceptions only makes auto mode stricter.
             let names: [(AutoModeRules.List, String)] = [(.hardDeny, "always blocked"), (.softDeny, "blocked unless you ask"), (.environment, "your environment")]
@@ -275,7 +279,7 @@ public struct Scanner {
             let top = act.sensitive.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { home.short($0.key) }
             t.findings.append(Finding(.secrets, .high, short: "Exposed", "Opened \(plural(top.count, "sensitive file")) in the last \(days) days",
                                       "\(list(top, max: 8)). File tools only; files read by shell commands aren't counted.", evidence: .observed, source: "~/.claude/projects",
-                                      fix: "Add deny rules such as Read(**/.env) to ~/.claude/settings.json").tracked("opened-secrets", top, "opened sensitive file"))
+                                      fix: "Open Auto mode rules and add a deny rule such as Read(**/.env)").tracked("opened-secrets", top, "opened sensitive file"))
         }
 
         // Telemetry

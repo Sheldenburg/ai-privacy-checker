@@ -10,7 +10,7 @@ extension AutoModeRules.List {
         case .environment: "Places Claude Code may treat as yours, such as your repos, cloud storage and domains. Anything else counts as outside."
         case .allow: "Exceptions to “Blocked unless you ask”. Each one makes auto mode less strict."
         case .softDeny: "Blocked, unless you clearly ask for that exact action or an exception allows it."
-        case .hardDeny: "Blocked even if you ask."
+        case .hardDeny: "Blocked even if you ask. Claude Code judges what counts, so use a deny rule to block an exact command."
         }
     }
     var example: String {
@@ -35,13 +35,13 @@ struct AutoModePage: View {
                 ToolIcon(tool: tool, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Auto mode rules").font(.title2.weight(.semibold))
-                    Text("In auto mode, Claude Code checks each action and decides whether to run it. Your rules adjust that check. Write them in plain English.")
+                    Text("In auto mode, Claude Code checks each action and decides whether to run it. Deny rules block an action before that check. The other rules adjust the check, and you write them in plain English.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             VStack(alignment: .leading, spacing: 12) {
                 if bypassed {
-                    warning("**Claude Code is in bypass mode, where these rules do nothing.** Switch to auto mode in the app that starts it.")
+                    warning("**Claude Code is in bypass mode, where only deny rules work.** The other rules on this page do nothing. Switch to auto mode in the app that starts it.")
                 }
                 ForEach(store.ignoredAutoMode, id: \.self) { p in
                     warning("Claude Code ignores the auto mode rules in \(p). Add them here instead.")
@@ -50,13 +50,14 @@ struct AutoModePage: View {
                 if let c = store.ruleChanges.last {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle").foregroundStyle(.green).accessibilityHidden(true)
-                        Text("Saved your change to “\(c.list.title)”. New sessions will use it.")
+                        Text(c.list.map { "Saved your change to “\($0.title)”. New sessions will use it." } ?? "Saved your deny rules. Running and new sessions will use them.")
                         Button("Undo") { store.undoRuleChange() }.buttonStyle(.link)
                     }
                 }
                 fileBox
             }
             .font(.callout)
+            if let deny = store.denyRules { DenyRuleList(rules: deny) }
             if let rules = store.autoRules {
                 ForEach(AutoModeRules.List.allCases, id: \.self) { RuleList(list: $0, rules: rules) }
             }
@@ -79,7 +80,7 @@ struct AutoModePage: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Saved in \(Text(AutoModeRules.file).font(.callout.monospaced())) for every project")
-                Text("Claude can read and repeat the blocked rules, so don't put passwords or keys in them.")
+                Text("Claude can read and repeat these rules, so don't put passwords or keys in them.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
