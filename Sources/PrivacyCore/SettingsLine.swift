@@ -8,10 +8,10 @@ public enum SettingsLine {
         return file.hasSuffix(".toml") ? toml(String(decoding: d, as: UTF8.self), folder) : json([UInt8](d), folder)
     }
 
-    /// Where auto mode's rules start in Claude Code's settings.
-    public static func autoMode(_ file: String) -> Int? {
+    /// Where a top-level setting such as `autoMode` starts in a JSON file.
+    public static func key(_ key: String, in file: String) -> Int? {
         guard let d = try? Data(contentsOf: URL(fileURLWithPath: file)) else { return nil }
-        return line([UInt8](d), JSONLocator([UInt8](d)).find(["autoMode"]))
+        return line([UInt8](d), JSONLocator([UInt8](d)).find([key]))
     }
     private static func line(_ b: [UInt8], _ at: Range<Int>?) -> Int? { at.map { r in b[..<r.lowerBound].reduce(1) { $0 + ($1 == 10 ? 1 : 0) } } }
 

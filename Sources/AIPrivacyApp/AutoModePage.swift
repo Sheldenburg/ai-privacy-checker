@@ -86,7 +86,7 @@ struct AutoModePage: View {
             if store.hasClaudeSettings {
                 HStack(spacing: 12) {
                     Button("Show in Finder") { store.reveal(AutoModeRules.file) }
-                    if Store.vsCode != nil { Button("Show in VS Code") { store.showAutoModeInVSCode() } }
+                    if Store.vsCode != nil { Button("Show in VS Code") { store.showClaudeSettingInVSCode("autoMode") } }
                 }
                 .fixedSize()
             }
