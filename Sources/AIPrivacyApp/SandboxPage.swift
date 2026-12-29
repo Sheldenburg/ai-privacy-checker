@@ -44,7 +44,7 @@ extension SandboxSettings.Key {
         case .hideCredentials: "Commands can't read places such as ~/.ssh and ~/.aws. Sign-ins for npm, GitHub and Docker stay readable."
         case .hiddenVariables: "Removed before a command starts, so it can't see their values. Enter only the names."
         case .excluded: "These have no sandbox limits. End with * to cover any arguments."
-        case .localServers: "Commands can start a server on this Mac and connect to any that's running. Dev servers need this."
+        case .localServers: "Commands can start a server on this Mac and connect to any that's running. Dev servers need this, but other devices may be able to reach them."
         case .newRepositories: "Commands can clone or create a repository in a new folder inside the project."
         case .appleEvents: "Commands can open apps and send them instructions, and those apps run without limits."
         case .sockets: "Some give broad access. The Docker socket, for example, lets commands control Docker."
@@ -80,7 +80,7 @@ struct SandboxPage: View {
         ("Files", nil, [.allowWrite, .denyWrite, .denyRead, .allowRead]),
         ("Websites", nil, [.strictDomains, .allowedDomains, .deniedDomains]),
         ("Passwords and keys", nil, [.hideCredentials, .hiddenVariables]),
-        ("Exceptions", "Each of these makes the sandbox weaker. Use them only when a tool you need doesn't work.",
+        ("Risky settings", "Each of these makes the sandbox weaker, some more than others. Use them only when a tool you need doesn't work.",
          [.excluded, .localServers, .newRepositories, .appleEvents, .sockets, .allSockets, .machServices, .trustService, .filesOpen]),
     ]
 
