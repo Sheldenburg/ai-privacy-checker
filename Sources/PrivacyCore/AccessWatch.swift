@@ -15,7 +15,7 @@ public struct AccessChange: Codable, Identifiable, Sendable, Equatable {
 /// Remembers what every tool could already reach, so only growth is reported.
 public struct AccessWatch: Codable, Sendable {
     /// Raise this when checks are added, so an update of this app isn't mistaken for new access.
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     struct Entry: Codable, Sendable {
         var lastSeen: Date

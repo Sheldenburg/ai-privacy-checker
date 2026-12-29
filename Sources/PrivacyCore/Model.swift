@@ -6,12 +6,13 @@ public enum Level: Int, Codable, Comparable, Sendable {
 }
 
 public enum Category: String, Codable, CaseIterable, Sendable {
-    case files, approvals, telemetry, system, secrets, connections, history
+    case files, approvals, sandbox, telemetry, system, secrets, connections, history
 
     public var title: String {
         switch self {
         case .files: "Files and folders"
         case .approvals: "Asks before acting"
+        case .sandbox: "Limits on commands (sandbox)"
         case .telemetry: "Data sent to the vendor"
         case .system: "Screen, mic and Mac control"
         case .secrets: "Secrets and environment"
@@ -23,6 +24,7 @@ public enum Category: String, Codable, CaseIterable, Sendable {
         switch self {
         case .files: "Files"
         case .approvals: "Approvals"
+        case .sandbox: "Sandbox"
         case .telemetry: "Telemetry"
         case .system: "Screen & Mac"
         case .secrets: "Secrets"
@@ -35,13 +37,14 @@ public enum Category: String, Codable, CaseIterable, Sendable {
 /// Where a statement comes from. Every finding carries one, so a vendor default is never
 /// mistaken for something that was seen on this Mac.
 public enum Evidence: String, Codable, Sendable {
-    case setting, observed, vendorDefault, macOS, unreadable
+    case setting, observed, vendorDefault, macOS, online, unreadable
     public var label: String {
         switch self {
         case .setting: "Settings file"
         case .observed: "Seen in use"
         case .vendorDefault: "Vendor default"
         case .macOS: "macOS permission"
+        case .online: "Saved online"
         case .unreadable: "Can't be read"
         }
     }
@@ -51,19 +54,22 @@ public struct Finding: Codable, Identifiable, Sendable {
     public var id: String { "\(category.rawValue)|\(title)" }
     public var category: Category
     public var level: Level
-    /// Two or three words for the overview grid.
+    /// Two or three words for the overview grid. Empty means it only shows on the tool's own page.
     public var short: String
     public var title: String
     public var detail: String
     public var evidence: Evidence
     public var source: String?
     public var fix: String?
+    /// A page where the user can check or change this. Shown as a button instead of the fix.
+    public var link: URL?
     /// Stable name for comparing scans, for titles that contain counts or states.
     public var key: String
     /// The individual things behind a count, so an addition can be named.
     public var items: [String] = []
     public var noun: String?
 
+    func linked(_ url: String) -> Finding { var f = self; f.link = URL(string: url); return f }
     func tracked(_ key: String, _ items: [String] = [], _ noun: String? = nil) -> Finding {
         var f = self; f.key = key; f.items = items; f.noun = noun; return f
     }
@@ -128,6 +134,8 @@ public struct Tool: Codable, Identifiable, Sendable {
         findings.filter { $0.category == c }.sorted { $0.level > $1.level }
     }
     public func top(_ c: Category) -> Finding? { findings(in: c).first }
+    /// What the overview grid shows.
+    public func status(_ c: Category) -> Finding? { findings(in: c).first { !$0.short.isEmpty } }
     public var highCount: Int { presence == .installed ? findings.filter { $0.level == .high }.count : 0 }
 }
 
