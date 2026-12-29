@@ -85,11 +85,11 @@ struct SandboxPage: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 40) {
             HStack(spacing: 14) {
                 ToolIcon(tool: tool, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Sandbox settings").font(.title2.weight(.semibold))
+                    Text("Sandbox settings").font(.title.weight(.semibold))
                     Text("The sandbox limits what Claude Code's shell commands can reach. It doesn't cover Claude's own file tools, hooks or MCP servers.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -117,14 +117,14 @@ struct SandboxPage: View {
                 ForEach(Self.sections, id: \.title) { section in
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(section.title).font(.headline)
+                            Text(section.title).font(.title2.weight(.semibold))
                             if let n = section.note { Text(n).font(.callout).foregroundStyle(.secondary) }
                         }
                         ForEach(section.keys, id: \.self) { k in
                             Divider()
                             if s.unreadable.contains(k) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(k.title)
+                                    Text(k.title).fontWeight(.medium)
                                     Text("Set in a way this page can't edit. Open the file to change it.").font(.callout).foregroundStyle(.secondary)
                                 }
                             } else if k.entry != nil {
@@ -172,7 +172,7 @@ struct SandboxLabel: View {
     let key: SandboxSettings.Key
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(key.title)
+            Text(key.title).fontWeight(.medium)
             Text(key.meaning).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .help("sandbox.\(key.rawValue)")
