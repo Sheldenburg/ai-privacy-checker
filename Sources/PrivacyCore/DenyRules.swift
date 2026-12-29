@@ -38,4 +38,30 @@ public enum DenyRules {
             return matches(#"\*|(?:[A-Z]|mcp__)[\w*-]*"#) ? s : nil
         }
     }
+
+    /// Whether a rule in the user's settings keeps Claude Code's file tools out of all of `rel`, a path in the home folder.
+    /// Only `~/` and `//` paths count: the other forms are tied to the settings folder or to the folder a session runs in.
+    static func blocksReading(_ rel: String, rule: String, home: Home) -> Bool {
+        if ["*", "Read", "Read(*)"].contains(rule) { return true }
+        guard rule.hasPrefix("Read("), rule.hasSuffix(")") else { return false }
+        var p = String(rule.dropFirst(5).dropLast())
+        if p.hasPrefix("//") { p.removeFirst() } else if p.hasPrefix("~/") { p = home.expand(p) } else { return false }
+        func parts(_ s: String) -> [String] { s.split(separator: "/").map(String.init) }
+        var pattern = parts(p), target = parts(home(rel))
+        // "x/**" covers what is inside x, so it says nothing about x when x is a file.
+        let inside = ["*", "**"].contains(pattern.last) || p.hasSuffix("/")
+        while let l = pattern.last, ["*", "**"].contains(l) { pattern.removeLast(); if l == "*" { break } }
+        var isFolder: ObjCBool = false
+        if inside, !(FileManager.default.fileExists(atPath: home(rel), isDirectory: &isFolder) && isFolder.boolValue) { target.removeLast() }
+        // A rule for a folder also covers everything below it.
+        return (0...target.count).contains { matches(pattern[...], target.prefix($0)) }
+    }
+
+    /// Compares path parts one by one. "**" stands for any number of them.
+    private static func matches(_ pattern: ArraySlice<String>, _ path: ArraySlice<String>) -> Bool {
+        guard let first = pattern.first else { return path.isEmpty }
+        if first == "**" { return (0...path.count).contains { matches(pattern.dropFirst(), path.dropFirst($0)) } }
+        guard let part = path.first else { return false }
+        return fnmatch(first, part, 0) == 0 && matches(pattern.dropFirst(), path.dropFirst())
+    }
 }

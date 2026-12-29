@@ -109,7 +109,9 @@ lists which of your AI tools to look for.
 
 | Label | Meaning |
 |---|---|
-| Seen in use | Found in a running process, on disk, or in the last 7 days of session logs |
+| Seen in use | Found in a running process or in the last 7 days of session logs |
+| Checked in running sessions | Environment variable names read from the running tool, whether or not a secret was found |
+| Found on this Mac | The file or folder exists. It doesn't mean a tool opened it |
 | Settings file | Read from the tool's own settings |
 | Vendor default | Not set on this Mac, so the vendor's documented default applies |
 | macOS permission | Read from Privacy & Security, only if the app or terminal running the scan already has Full Disk Access |

@@ -100,6 +100,19 @@ private func claude(_ pid: Int32, _ args: String...) -> RunningProcess { process
     try check(claude(8, "--permission-mode", "auto"), claude(9, "--dangerously-skip-permissions"), short: "Never asks", .high, write: .auto)
 }
 
+@Test func environmentCheckSaysItLookedAtTheRunningTool() throws {
+    let f = Fixture()
+    f.write(".local/bin/claude", "")
+    func evidence(_ vars: String...) throws -> Evidence? {
+        var p = claude(1)
+        p.envNames = Set(vars)
+        return try #require(f.scan(procs: [p]).tools.first { $0.id == "claude-code" }).findings.first { $0.category == .secrets && $0.title.contains("environment") }?.evidence
+    }
+    #expect(try evidence("PATH") == .running)
+    #expect(try evidence("PATH", "API_KEY") == .running)
+    #expect(try evidence() == .setting)
+}
+
 @Test func quietClaudeSetupIsNotFlagged() throws {
     let f = Fixture()
     f.write(".local/bin/claude", "")

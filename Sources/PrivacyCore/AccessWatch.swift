@@ -14,8 +14,8 @@ public struct AccessChange: Codable, Identifiable, Sendable, Equatable {
 
 /// Remembers what every tool could already reach, so only growth is reported.
 public struct AccessWatch: Codable, Sendable {
-    /// Raise this when checks are added, so an update of this app isn't mistaken for new access.
-    static let currentVersion = 2
+    /// Raise this when checks are added or start finding more, so an update of this app isn't mistaken for new access.
+    static let currentVersion = 3
 
     struct Entry: Codable, Sendable {
         var lastSeen: Date
@@ -45,7 +45,7 @@ public struct AccessWatch: Codable, Sendable {
             e.misses += 1
             // Logs and running apps come and go, so what they showed is remembered for a month.
             // Settings are forgotten after two scans: one miss can be a file caught mid-save.
-            if e.evidence == .observed ? now.timeIntervalSince(e.lastSeen) < 30 * 86400 : e.misses < 2 { next[id] = e }
+            if [.observed, .running].contains(e.evidence) ? now.timeIntervalSince(e.lastSeen) < 30 * 86400 : e.misses < 2 { next[id] = e }
         }
         for f in facts { next[f.id] = Entry(lastSeen: now, evidence: f.evidence) }
         defer { known = next; macReadable = report.canReadMacPermissions; version = Self.currentVersion }

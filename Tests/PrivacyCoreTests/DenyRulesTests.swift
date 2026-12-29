@@ -40,3 +40,24 @@ import Testing
     let t = try #require(f.scan().tools.first { $0.id == "claude-code" })
     #expect(t.findings.contains { $0.title.contains("1 deny rule") && $0.level == .ok })
 }
+
+@Test func denyRulesCoverCredentialPlaces() throws {
+    let f = Fixture()
+    f.write(".config/gh/hosts.yml", ""); f.write(".ssh/id_rsa", ""); f.write(".npmrc", "")
+    let h = f.home.path
+    for (place, rule) in [(".config/gh", "Read(~/.config)"), (".config/gh", "Read(~/.config/**)"), (".config/gh", "Read(~/.config/*)"), (".config/gh", "Read(~/.config/gh/)"),
+                          (".ssh", "Read(/\(h)/.ssh/**)"), (".ssh", "Read(//**/.ssh/**)"), (".ssh", "Read(~/.s*)"), (".ssh", "Read(//**)"),
+                          (".ssh", "Read"), (".npmrc", "Read(~/.npmrc)"), (".npmrc", "Read(~/*)")] {
+        #expect(DenyRules.blocksReading(place, rule: rule, home: f.home), "\(place) \(rule)")
+    }
+    for (place, rule) in [(".config/gh", "Read(~/.conf)"), (".config/gh", "Read(~/.config/gcloud)"), (".ssh", "Read(~/.ssh/id_rsa)"), (".ssh", "Read(~/.ssh/*.pub)"),
+                          (".ssh", "Bash(cat ~/.ssh/*)"), (".ssh", "Edit(~/.ssh/**)"), (".ssh", "Read(.ssh/**)"), (".ssh", "Read(/.ssh/**)"), (".npmrc", "Read(~/.npmrc/**)")] {
+        #expect(!DenyRules.blocksReading(place, rule: rule, home: f.home), "\(place) \(rule)")
+    }
+
+    f.write(".local/bin/claude", "")
+    f.write(".claude/settings.json", #"{"permissions":{"deny":["Read(~/.config)"]}}"#)
+    let t = try #require(f.scan().tools.first { $0.id == "claude-code" })
+    let found = try #require(t.findings.first { $0.key == "credentials" })
+    #expect(found.items == ["~/.ssh", "~/.npmrc"] && found.evidence == .onDisk)
+}
