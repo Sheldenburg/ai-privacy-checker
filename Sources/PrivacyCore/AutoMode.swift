@@ -45,10 +45,7 @@ public struct AutoModeRules: Equatable, Sendable {
 
     /// Saves one list, unless it no longer holds `before`. Nil removes the list, which brings back the built-in one.
     public static func save(_ list: List, _ entries: [String]?, replacing before: [String]?, home: Home) throws {
-        try ClaudeSettings.write(home) { old in
-            guard try (old.map(parse) ?? .init()).lists[list] == before else { throw Problem.changed }
-            return try ClaudeSettings.edit(old ?? Data("{}\n".utf8), ["autoMode", list.rawValue], entries)
-        }
+        try SettingsList.save(["autoMode", list.rawValue], entries, replacing: before, home: home)
     }
 
     /// An older Claude Code doesn't know the command below and would send its words to Anthropic as a prompt.

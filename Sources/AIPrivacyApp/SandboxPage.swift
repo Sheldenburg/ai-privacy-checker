@@ -158,7 +158,7 @@ struct SandboxPage: View {
             if store.hasClaudeSettings {
                 HStack(spacing: 12) {
                     Button("Show in Finder") { store.reveal(ClaudeSettings.file) }
-                    if Store.vsCode != nil { Button("Show in VS Code") { store.showClaudeSettingInVSCode("sandbox") } }
+                    if Store.vsCode != nil { Button("Show in VS Code") { store.showClaudeSettingInVSCode(["sandbox"]) } }
                 }
                 .fixedSize()
             }
