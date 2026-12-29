@@ -37,11 +37,13 @@ public enum Category: String, Codable, CaseIterable, Sendable {
 /// Where a statement comes from. Every finding carries one, so a vendor default is never
 /// mistaken for something that was seen on this Mac.
 public enum Evidence: String, Codable, Sendable {
-    case setting, observed, vendorDefault, macOS, online, unreadable
+    case setting, observed, running, onDisk, vendorDefault, macOS, online, unreadable
     public var label: String {
         switch self {
         case .setting: "Settings file"
         case .observed: "Seen in use"
+        case .running: "Checked in running sessions"
+        case .onDisk: "Found on this Mac"
         case .vendorDefault: "Vendor default"
         case .macOS: "macOS permission"
         case .online: "Saved online"

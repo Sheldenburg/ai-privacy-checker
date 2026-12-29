@@ -88,13 +88,13 @@ public struct Scanner {
 
     func credentials(read: Access, denied: [String] = [], why: String) -> Finding {
         let present = Self.credentialPlaces.filter { home.exists(home($0)) }
-        let open = present.filter { p in !denied.contains { $0.contains(p) } }.map { "~/" + $0 }
+        let open = present.filter { p in !denied.contains { DenyRules.blocksReading(p, rule: $0, home: home) } }.map { "~/" + $0 }
         guard !open.isEmpty else {
-            return Finding(.secrets, .ok, short: "None found", "No common credential folders in reach", evidence: .observed)
+            return Finding(.secrets, .ok, short: "None found", "No common credential folders in reach", evidence: .onDisk)
         }
         return Finding(.secrets, read == .auto ? .high : .notice, short: read == .auto ? "Can read keys" : read == .reviewed ? "AI-reviewed (Auto mode)" : "Asks first",
                        read == .auto ? "Can read your credential files without asking" : read == .reviewed ? "Can read your credential files if an AI reviewer allows it" : "Can read your credential files if you approve",
-                       "\(list(open, max: 12)). \(why)", evidence: .observed).tracked("credentials", open, "readable credential location")
+                       "\(list(open, max: 12)). \(why)", evidence: .onDisk).tracked("credentials", open, "readable credential location")
     }
 
     func environment(_ live: [RunningProcess], tool: String) -> Finding {
@@ -103,7 +103,7 @@ public struct Scanner {
         if !secret.isEmpty {
             return Finding(.secrets, .high, short: "Exposed", "\(plural(secret.count, "secret")) in its environment right now",
                            "\(list(secret, max: 12)). Names only; values were not read. Commands it starts normally inherit these.",
-                           evidence: .observed, source: "running process").tracked("env-secrets", secret, "exposed secret")
+                           evidence: .running, source: "running process").tracked("env-secrets", secret, "exposed secret")
         }
         if !exported.isEmpty {
             return Finding(.secrets, .notice, short: "Exposed", "Your shell profile exports \(plural(exported.count, "secret"))",
@@ -113,7 +113,7 @@ public struct Scanner {
         return Finding(.secrets, .ok, short: "None found", "No secret-looking environment variables found",
                        names.isEmpty ? "\(tool) isn't running or hides its environment, so only your shell profile was checked."
                                      : "Checked \(plural(names.count, "variable")) in the running process, by name.",
-                       evidence: names.isEmpty ? .setting : .observed)
+                       evidence: names.isEmpty ? .setting : .running)
     }
 
     func connectors(_ servers: [String: Any], file: String) -> [Finding] {
@@ -306,7 +306,7 @@ public struct Scanner {
         t.findings += browser("claude_code", "Claude Code")
         let st = Stored(home(".claude/projects")), keep = s["cleanupPeriodDays"] as? Int
         t.findings.append(Finding(.history, .notice, short: st.size, "\(st.size) of session history in plain text", "Includes your prompts and the files it read. Removed after \(keep ?? 30) days\(keep == nil ? " by default" : "").",
-                                  evidence: .observed, source: "~/.claude/projects", fix: "Lower cleanupPeriodDays in ~/.claude/settings.json"))
+                                  evidence: .onDisk, source: "~/.claude/projects", fix: "Lower cleanupPeriodDays in ~/.claude/settings.json"))
         return t
     }
 
@@ -445,7 +445,7 @@ public struct Scanner {
         }
         t.findings += connectors(servers, file: file) + browser("com.openai", "ChatGPT")
         let st = Stored(home(".codex/sessions"))
-        t.findings.append(Finding(.history, .notice, short: st.size, "\(st.size) of session history in plain text", "Includes your prompts and command output.", evidence: .observed, source: "~/.codex/sessions"))
+        t.findings.append(Finding(.history, .notice, short: st.size, "\(st.size) of session history in plain text", "Includes your prompts and command output.", evidence: .onDisk, source: "~/.codex/sessions"))
         return t
     }
 
